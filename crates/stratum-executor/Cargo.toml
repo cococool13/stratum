@@ -1,0 +1,15 @@
+[package]
+name = "stratum-executor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+stratum-types = { path = "../stratum-types" }
+stratum-ledger = { path = "../stratum-ledger" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

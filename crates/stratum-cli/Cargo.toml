@@ -1,0 +1,26 @@
+[package]
+name = "stratum-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "stratum"
+path = "src/main.rs"
+
+[dependencies]
+stratum-types = { path = "../stratum-types" }
+stratum-catalog = { path = "../stratum-catalog" }
+stratum-solver = { path = "../stratum-solver" }
+stratum-ledger = { path = "../stratum-ledger" }
+stratum-probe = { path = "../stratum-probe" }
+stratum-uefi = { path = "../stratum-uefi" }
+stratum-gpu = { path = "../stratum-gpu" }
+stratum-iso = { path = "../stratum-iso" }
+stratum-session = { path = "../stratum-session" }
+stratum-executor = { path = "../stratum-executor" }
+clap.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

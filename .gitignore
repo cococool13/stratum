@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+*.etl
+*.vhdx
+*.iso
+*.wim
+*.esd
+.DS_Store

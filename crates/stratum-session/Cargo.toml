@@ -1,0 +1,15 @@
+[package]
+name = "stratum-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+stratum-types = { path = "../stratum-types" }
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[lints]
+workspace = true

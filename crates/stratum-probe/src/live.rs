@@ -18,7 +18,7 @@ pub enum LiveProbeError {
     Io(#[from] std::io::Error),
 }
 
-/// Parses `xperf -a dpcisr -d` summary text tables into structured DPC & ISR DriverLatencyStat vectors.
+/// Parses `xperf -a dpcisr -summary` or CSV DPC/ISR tables into structured DriverLatencyStat vectors.
 pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<DriverLatencyStat>) {
     let mut dpcs = Vec::new();
     let mut isrs = Vec::new();
@@ -27,51 +27,90 @@ pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<Dr
     for raw in text.lines() {
         let line = raw.trim();
         let lower = line.to_ascii_lowercase();
-        if lower.contains("dpc summary") || lower.starts_with("dpc ") {
+        if lower.contains("dpc summary")
+            || lower.starts_with("dpc ")
+            || lower.contains("dpc usage by module")
+            || lower.contains("total dpc")
+        {
             section = "dpc";
             continue;
         }
-        if lower.contains("isr summary") || lower.starts_with("isr ") {
+        if lower.contains("isr summary")
+            || lower.starts_with("isr ")
+            || lower.contains("isr usage by module")
+            || lower.contains("total isr")
+        {
             section = "isr";
             continue;
         }
-        if !line.contains(',') || section.is_empty() {
+        if section.is_empty() || line.is_empty() || line.starts_with('-') || line.starts_with('=') {
             continue;
         }
-        let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-        if cols.len() < 4 {
-            continue;
+
+        // Format A: comma-separated `Module,Count,TotalUs,MaxUs`
+        if line.contains(',') {
+            let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+            if cols.len() >= 4 {
+                let module = cols[0].trim_matches('"');
+                if !module.is_empty()
+                    && !module.eq_ignore_ascii_case("module")
+                    && let (Ok(count), Ok(total_us)) = (cols[1].parse::<u64>(), cols[2].parse::<f64>())
+                {
+                    let max_us = cols[3].parse::<f64>().unwrap_or(0.0);
+                    let stat = DriverLatencyStat {
+                        module_name: module.to_string(),
+                        count,
+                        mean_us: if count > 0 { total_us / (count as f64) } else { 0.0 },
+                        p99_us: max_us,
+                        max_us,
+                        total_ms: total_us / 1000.0,
+                    };
+                    if section == "dpc" {
+                        dpcs.push(stat);
+                    } else {
+                        isrs.push(stat);
+                    }
+                    continue;
+                }
+            }
         }
-        let module = cols[0].trim_matches('"');
-        if module.is_empty() || module.eq_ignore_ascii_case("module") {
-            continue;
-        }
-        let Ok(count) = cols[1].parse::<u64>() else {
-            continue;
-        };
-        let Ok(total_us) = cols[2].parse::<f64>() else {
-            continue;
-        };
-        let max_us = cols
-            .get(3)
-            .and_then(|s| s.parse::<f64>().ok())
-            .unwrap_or(0.0);
-        let stat = DriverLatencyStat {
-            module_name: module.to_string(),
-            count,
-            mean_us: if count > 0 {
-                total_us / (count as f64)
+
+        // Format B: whitespace-separated xperf `-a dpcisr -summary` rows
+        // e.g., `Wdf01000.sys    165705    393922    ...` or `Wdf01000.sys  165705  393.922`
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() >= 3
+            && (tokens[0].ends_with(".sys")
+                || tokens[0].ends_with(".SYS")
+                || tokens[0].ends_with(".exe")
+                || tokens[0].ends_with(".dll"))
+            && let (Ok(count), Ok(val_time)) = (
+                tokens[1].replace(',', "").parse::<u64>(),
+                tokens[2].replace(',', "").parse::<f64>(),
+            )
+        {
+            // xperf `-summary` reports total time in microseconds (integer) or milliseconds (decimal).
+            let total_us = if tokens[2].contains('.') {
+                val_time * 1000.0
             } else {
-                0.0
-            },
-            p99_us: max_us,
-            max_us,
-            total_ms: total_us / 1000.0,
-        };
-        if section == "dpc" {
-            dpcs.push(stat);
-        } else {
-            isrs.push(stat);
+                val_time
+            };
+            let max_us = tokens
+                .get(3)
+                .and_then(|s| s.replace(',', "").parse::<f64>().ok())
+                .unwrap_or_else(|| if count > 0 { total_us / (count as f64) } else { 0.0 });
+            let stat = DriverLatencyStat {
+                module_name: tokens[0].to_string(),
+                count,
+                mean_us: if count > 0 { total_us / (count as f64) } else { 0.0 },
+                p99_us: max_us,
+                max_us,
+                total_ms: total_us / 1000.0,
+            };
+            if section == "dpc" {
+                dpcs.push(stat);
+            } else {
+                isrs.push(stat);
+            }
         }
     }
 
@@ -104,7 +143,7 @@ pub fn run_live_etw_probe(
     let xperf_txt = work_dir.join("stratum-dpcisr.txt");
     fs::write(&wprp_path, generate_wpr_profile_xml())?;
 
-    let wprp_arg = format!("{}!StratumLatencyProbe.Verbose.File", wprp_path.display());
+    let wprp_arg = format!("{}!StratumLatencyProbe", wprp_path.display());
     let start_out = Command::new("wpr.exe")
         .args(["-start", &wprp_arg, "-filemode"])
         .output()?;
@@ -141,7 +180,7 @@ pub fn run_live_etw_probe(
                 &xperf_txt.to_string_lossy(),
                 "-a",
                 "dpcisr",
-                "-d",
+                "-summary",
             ])
             .output()
             && out.status.success()
@@ -192,5 +231,18 @@ dxgkrnl.sys,246,6345.3,82.6
         assert_eq!(d[0].module_name, "Wdf01000.sys");
         assert_eq!(i.len(), 1);
         assert_eq!(i[0].module_name, "dxgkrnl.sys");
+
+        let ws_sample = "\
+DPC Usage by Module
+Wdf01000.sys    165705    393922    45
+nvlddmkm.sys       408      3645    35
+ISR Usage by Module
+dxgkrnl.sys        261      6737    86
+";
+        let (d2, i2) = parse_xperf_dpcisr_summary(ws_sample);
+        assert_eq!(d2.len(), 2);
+        assert_eq!(d2[0].count, 165_705);
+        assert_eq!(i2.len(), 1);
+        assert_eq!(i2[0].module_name, "dxgkrnl.sys");
     }
 }

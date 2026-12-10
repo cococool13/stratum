@@ -105,8 +105,8 @@ $acs = foreach ($d in $acDefs) {
 $rebarOn = $null
 $nvsmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
 if ($null -ne $nvsmi) {
-  $barLine = (& $nvsmi.Source --query-gpu=bar1.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
-  if ($barLine -match '^\s*(\d+)') {
+  $memOut = (& $nvsmi.Source -q -d MEMORY 2>$null | Out-String)
+  if ($memOut -match 'BAR1 Memory Usage[\s\S]*?Total\s*:\s*(\d+)\s*MiB') {
     $rebarOn = ([int]$Matches[1] -gt 256)
   }
 }
@@ -182,7 +182,7 @@ $nics = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PNPDeviceID -li
     let raw: serde_json::Value = serde_json::from_slice(&out.stdout)
         .map_err(|e| FingerprintError::ProbeFailed(format!("json decode: {e}")))?;
 
-    let cpu_groups = collect_windows_cpu_sets();
+    let mut cpu_groups = collect_windows_cpu_sets();
     let cpu_vendor = match raw["cpu_mfg"].as_str().unwrap_or_default() {
         s if s.contains("AMD") => CpuVendor::Amd,
         s if s.contains("Intel") => CpuVendor::Intel,
@@ -190,6 +190,10 @@ $nics = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PNPDeviceID -li
     };
     let cpu_brand = raw["cpu_name"].as_str().unwrap_or("Unknown CPU").trim().to_string();
     let topology_class = classify_cpu_topology(cpu_vendor, &cpu_brand, &cpu_groups);
+    for g in &mut cpu_groups {
+        g.is_vcache_ccd =
+            topology_class == CpuTopologyClass::DualCcdX3d && g.last_level_cache_group == 0;
+    }
 
     let gpus = raw["gpus"]
         .as_array()
@@ -375,7 +379,7 @@ fn collect_windows_cpu_sets() -> Vec<CpuSetGroup> {
             efficiency_class: eff,
             last_level_cache_group: llc,
             logical_processors: ids,
-            is_vcache_ccd: idx == 0,
+            is_vcache_ccd: false,
         })
         .collect()
 }

@@ -898,14 +898,14 @@ useplatformclock        Yes
         };
 
         let plan = ResolvedPlan {
-            schema_version: 1,
-            path: OptimizationPath::NewProfileGuided,
+            path: OptimizationPath::NewPgos,
             fingerprint_hostname: "SELFTEST".into(),
             findings: vec![],
             ordered_rule_ids: vec![rule.id.clone()],
             blocked_rules: vec![],
+            mandatory_backups_required: vec![],
             requires_reboot: false,
-            breaks_cbs_servicing: false,
+            cbs_servicing_intact: true,
         };
 
         // 1. Live apply to isolated HKCU key

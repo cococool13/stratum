@@ -5,8 +5,8 @@ import { copyText } from "../lib/copy";
 
 export const INSTALL = [
   { id: "cargo", label: "cargo", cmd: "cargo install --path crates/stratum-cli", note: "From a clone of the repo. Builds stratum.exe for x86_64-pc-windows-msvc." },
-  { id: "winget", label: "winget", cmd: "winget install Stratum.CLI", note: "Windows Package Manager (manifest queued for first public tag)." },
-  { id: "portable", label: "portable", cmd: ".\\stratum.exe fingerprint --out fingerprint.json", note: "One 1.56 MiB file. No installer, no runtime, nothing resident." },
+  { id: "release", label: "v0.1.0 zip", cmd: "gh release download v0.1.0 --repo cococool13/stratum -p stratum-0.1.0-x86_64-pc-windows-msvc.zip", note: "SHA-256 53b89053... Includes stratum.exe (2.27 MiB) and stratum-gui.exe (4.85 MiB)." },
+  { id: "portable", label: "portable", cmd: ".\\stratum.exe plan --path new --max-tier 2", note: "One 2.27 MiB file. Auto-fingerprints live hardware, no installer, nothing resident." },
 ] as const;
 
 export function InstallLine({ compact = false }: { compact?: boolean }) {

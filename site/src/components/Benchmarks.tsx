@@ -6,7 +6,7 @@ import { BINARIES, BUILD, DIAGNOSIS, DRAM_NS, ETW, MACHINE, SLEEP_1MS, TIMER_RES
 import { useDirection } from "../lib/direction";
 
 const HEADLINE = {
-  footprint: { value: 136.2, decimals: 1, suffix: "x", caption: "smaller than Avallon v2.4.1, the Electron tweaker" },
+  footprint: { value: 93.7, decimals: 1, suffix: "x", caption: "smaller than Avallon v2.4.1, even with full ratatui TUI compiled in" },
   etw: { value: DIAGNOSIS.perSecond, decimals: 0, suffix: " DPC/s", caption: "from Wdf01000.sys at idle, caught in a 10 s capture" },
   latency: { value: DRAM_NS, decimals: 2, suffix: " ns", caption: "per hop through 64 MiB of DDR5-6400" },
 } as const;
@@ -81,7 +81,7 @@ export function Benchmarks() {
           </Tabs.List>
 
           <Tabs.Panel value="footprint" className="bpanel">
-            <div className="chart-box" role="img" aria-label="Binary size in MiB: Stratum CLI 1.56, Stratum GUI 3.96, AtlasManager 27.20, Avallon 212.61">
+            <div className="chart-box" role="img" aria-label="Binary size in MiB: Stratum CLI + TUI 2.27, Stratum GUI 4.85, AtlasManager 27.20, Avallon 212.61">
               <ResponsiveContainer width="100%" height={232}>
                 <BarChart data={BINARIES} layout="vertical" margin={{ top: 4, right: 96, bottom: 4, left: 0 }} barCategoryGap={14}>
                   <XAxis type="number" hide domain={[0, 220]} />

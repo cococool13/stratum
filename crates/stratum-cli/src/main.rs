@@ -161,7 +161,7 @@ enum Commands {
         #[arg(long, default_value = "nvidia")]
         vendor: String,
     },
-    /// Compile a deterministic Official-ISO build plan & autounattend.xml (Servicing-Safe or OG Deep-Strip).
+    /// Compile a deterministic Official-ISO build plan, autounattend.xml, and runnable compiler script.
     Iso {
         #[arg(long, value_enum, default_value_t = CliEdition::Ltsc2024)]
         edition: CliEdition,
@@ -173,6 +173,9 @@ enum Commands {
         allow_cbs_breaking: bool,
         #[arg(long)]
         emit_unattend: Option<PathBuf>,
+        /// Also write an executable PowerShell ISO compiler script (Compile-StratumISO.ps1).
+        #[arg(long)]
+        emit_script: Option<PathBuf>,
     },
     /// Generate bare-metal Native Boot VHDX A/B lab commands (zero hypervisor, 2s rollback).
     Vhdx {
@@ -185,11 +188,20 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = CliEdition::Pro)]
         edition: CliEdition,
     },
-    /// Compute opt-in <5MB Session Isolation CPU Sets plan (zero-resident by default).
+    /// Compute or apply opt-in <5MB Session Isolation CPU Sets (zero-resident by default).
     Session {
         /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
         #[arg(long)]
         fingerprint: Option<PathBuf>,
+        /// Pin this running Windows PID to computed game CPU Sets (P-cores / V-Cache CCD0).
+        #[arg(long)]
+        pin_game_pid: Option<u32>,
+        /// Quarantine this running Windows PID to background CPU Sets (E-cores / CCD1).
+        #[arg(long)]
+        quarantine_pid: Option<u32>,
+        /// Clear any Stratum CPU Set pin on this running Windows PID.
+        #[arg(long)]
+        clear_pid: Option<u32>,
     },
     /// Emit zero-resident post-Windows-Update drift reconciliation Scheduled Task XML.
     DriftTask {
@@ -579,6 +591,7 @@ fn main() -> AnyResult<()> {
             account,
             allow_cbs_breaking,
             emit_unattend,
+            emit_script,
         } => {
             let recipe = IsoRecipe {
                 schema_version: 1,
@@ -606,6 +619,9 @@ fn main() -> AnyResult<()> {
             let compiled = stratum_iso::compile_iso_plan(&recipe, allow_cbs_breaking)?;
             if let Some(p) = &emit_unattend {
                 fs::write(p, &compiled.autounattend_xml)?;
+            }
+            if let Some(p) = &emit_script {
+                fs::write(p, &compiled.compiler_script_ps1)?;
             }
             if out.pretty {
                 print!(
@@ -641,9 +657,23 @@ fn main() -> AnyResult<()> {
                 println!("{}", serde_json::to_string_pretty(&seq)?);
             }
         }
-        Commands::Session { fingerprint } => {
+        Commands::Session {
+            fingerprint,
+            pin_game_pid,
+            quarantine_pid,
+            clear_pid,
+        } => {
             let fp = load_or_live_fingerprint(fingerprint)?;
             let plan = stratum_session::build_session_isolation_plan(&fp);
+            if let Some(pid) = pin_game_pid {
+                apply_session_pid(pid, &plan.game_cpu_set_ids)?;
+            }
+            if let Some(pid) = quarantine_pid {
+                apply_session_pid(pid, &plan.background_cpu_set_ids)?;
+            }
+            if let Some(pid) = clear_pid {
+                apply_session_pid(pid, &[])?;
+            }
             if out.pretty {
                 print!("{}", render::session(&out.ink()?, &fp, &plan));
             } else {
@@ -794,6 +824,16 @@ fn theme_json(
         "scanline_triad_px": palette.scanline_triad_px,
         "contrast": contrast,
     })
+}
+
+#[cfg(windows)]
+fn apply_session_pid(pid: u32, cpu_set_ids: &[u32]) -> AnyResult<()> {
+    stratum_session::apply_process_cpu_sets(pid, cpu_set_ids).map_err(Into::into)
+}
+
+#[cfg(not(windows))]
+fn apply_session_pid(_pid: u32, _cpu_set_ids: &[u32]) -> AnyResult<()> {
+    Err("Session CPU Set pinning requires Windows".into())
 }
 
 fn load_or_live_fingerprint(path: Option<PathBuf>) -> AnyResult<HardwareFingerprint> {

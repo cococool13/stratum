@@ -40,7 +40,7 @@ export function Docs() {
           <div className="docs-body">
             <article id="install" className="doc">
               <h3 className="h3">Install</h3>
-              <p>Stratum runs on Windows 11, x86_64. The CLI is one 1.56 MiB file with 131 imports and no delay-loaded DLLs. The GUI is 3.96 MiB, pure Rust, with no WebView2.</p>
+              <p>Stratum runs on Windows 11, x86_64. The CLI + TUI is one 2.27 MiB file with zero delay-loaded DLLs. The native Rust GUI is 4.85 MiB with embedded Gabarito and JetBrains Mono fonts and zero WebView2.</p>
               <InstallLine />
               <p>Then fingerprint, probe and plan. Nothing is written until you run apply without --dry-run.</p>
               <Cmd text="stratum probe --live --duration 10 --out probe.json" />

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stratum v0.1.0 Bare-Metal Benchmarks & Competitive Comparison</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+  }
+  .stack { display: flex; flex-direction: column; gap: 20px; }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 10px);
+    padding: 16px;
+  }
+  .head-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  .bar-list { display: flex; flex-direction: column; gap: 10px; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 168px 1fr 122px;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+  @media (max-width: 560px) {
+    .bar-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+  .bar-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track {
+    height: 20px;
+    background: var(--secondary);
+    border-radius: 4px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    min-width: 4px;
+  }
+  .bar-val {
+    text-align: right;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 12px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .bar-val strong { color: var(--foreground); }
+  .tabs {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--secondary);
+    padding: 3px;
+    border-radius: 8px;
+    margin-bottom: 14px;
+  }
+  .tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .tab[aria-selected="true"] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 600px) {
+    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .m-cell {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+  }
+  .m-label { font-size: 11px; color: var(--muted-foreground); }
+  .m-val {
+    font-size: 20px;
+    font-weight: 600;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    margin-top: 2px;
+  }
+  .m-note { font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted-foreground); font-weight: 500; }
+  td.yes { color: var(--success, #5fa378); font-weight: 600; }
+  td.no { color: var(--muted-foreground); }
+  td.part { color: var(--warning, #d4a156); font-weight: 500; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="stack">
+  <div class="panel">
+    <div class="head-row">
+      <h2>Binary Footprint &amp; Attack Surface (Measured on COHENPC, MSVC x64 + REA 6.10.1)</h2>
+      <p class="sub">Lower is better · 93.7x smaller than Avallon v2.4.1</p>
+    </div>
+    <div class="bar-list">
+      <div class="bar-row">
+        <div class="bar-name">Stratum CLI + TUI</div>
+        <div class="bar-track"><div class="bar-fill" style="width:1.1%;background:var(--chart-1, #c57b71)"></div></div>
+        <div class="bar-val"><strong>2.27 MiB</strong> (1.0x)</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-name">Stratum Native GUI</div>
+        <div class="bar-track"><div class="bar-fill" style="width:2.3%;background:var(--chart-2, #9db8a0)"></div></div>
+        <div class="bar-val"><strong>4.85 MiB</strong> (2.1x)</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-name">AtlasManager v0.6.2</div>
+        <div class="bar-track"><div class="bar-fill" style="width:12.8%;background:var(--chart-4, #747883)"></div></div>
+        <div class="bar-val"><strong>27.20 MiB</strong> (12.0x)</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-name">Avallon v2.4.1</div>
+        <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--destructive, #7c2d32)"></div></div>
+        <div class="bar-val"><strong>212.61 MiB</strong> (93.7x)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="head-row">
+      <h2>COHENPC Bare-Metal Telemetry (i9-13900K · RTX 4060 Ti · DDR5-6400 · Win11 26H2)</h2>
+      <p class="sub">10 s native ETW + micro-bench</p>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="etw">ETW DPC/ISR Catch</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="bench">Kernel &amp; DRAM Latency</button>
+    </div>
+    <div id="tab-etw">
+      <div class="bar-list">
+        <div class="bar-row">
+          <div class="bar-name">Wdf01000.sys (DPC)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--destructive, #c57b71)"></div></div>
+          <div class="bar-val"><strong>267.26 ms</strong> · 11,202/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Wdf01000.sys (ISR)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:3.5%;background:var(--warning, #de9865)"></div></div>
+          <div class="bar-val"><strong>9.48 ms</strong> · 5,608/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">dxgkrnl.sys (ISR)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:1.5%;background:var(--chart-3, #a19d98)"></div></div>
+          <div class="bar-val"><strong>4.08 ms</strong> · 16/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">nvlddmkm.sys (DPC)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:1.0%;background:var(--chart-3, #a19d98)"></div></div>
+          <div class="bar-val"><strong>2.61 ms</strong> · 26/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">ntoskrnl.exe (DPC)</div>
+          <div class="bar-track"><div class="bar-fill" style="width:0.7%;background:var(--chart-3, #a19d98)"></div></div>
+          <div class="bar-val"><strong>1.95 ms</strong> · 25/s</div>
+        </div>
+      </div>
+    </div>
+    <div id="tab-bench" class="hidden">
+      <div class="metrics-grid">
+        <div class="m-cell">
+          <div class="m-label">OS Kernel Timer</div>
+          <div class="m-val">500.0 µs</div>
+          <div class="m-note">NtQueryTimerResolution</div>
+        </div>
+        <div class="m-cell">
+          <div class="m-label">Sleep(1ms) p50 / p99</div>
+          <div class="m-val">1,016.8 µs</div>
+          <div class="m-note">p99 1,505.4 µs (+251.4 µs mean)</div>
+        </div>
+        <div class="m-cell">
+          <div class="m-label">Thread Wakeup p50</div>
+          <div class="m-val">0.15 µs</div>
+          <div class="m-note">p99 0.25 µs · p99.9 0.30 µs</div>
+        </div>
+        <div class="m-cell">
+          <div class="m-label">64 MiB DRAM Walk</div>
+          <div class="m-val">31.67 ns</div>
+          <div class="m-note">2M hops (&gt;36 MiB L3)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="head-row">
+      <h2>Architecture Comparison: Stratum v0.1.0 vs. Existing Tools</h2>
+      <p class="sub">82/82 MSVC tests · 93 rules · 11 debunked myths</p>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Capability</th>
+          <th>Stratum</th>
+          <th>Avallon v2.4.1</th>
+          <th>AtlasOS 0.6.2</th>
+          <th>CTT WinUtil</th>
+          <th>ReviOS</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Closed-loop ETW + PresentMon hillclimber</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+        <tr><td>Hardware topology solver (X3D / P+E / USB)</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+        <tr><td>Anti-cheat pre-flight conflict locks</td><td class="yes">Yes</td><td class="no">Manual</td><td class="no">Manual</td><td class="no">Manual</td><td class="no">Manual</td></tr>
+        <tr><td>Atomic double-entry rollback ledger</td><td class="yes">Yes</td><td class="part">Restore pt</td><td class="no">No</td><td class="part">Manual</td><td class="no">No</td></tr>
+        <tr><td>Dual path (Auto PGOS + OG ISO/Matrix)</td><td class="yes">Yes</td><td class="no">Toggles</td><td class="no">Playbook</td><td class="part">Partial</td><td class="no">Playbook</td></tr>
+        <tr><td>3-layer UEFI/BIOS (Audit + Guarded SCEWIN)</td><td class="yes">Yes</td><td class="part">Raw SCEWIN</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+        <tr><td>Native Boot VHDX A/B Lab + ISO script</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="part">ISO only</td><td class="no">No</td></tr>
+        <tr><td>Zero-resident EventID 19 drift reconciler</td><td class="yes">Yes</td><td class="no">Electron</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+        <tr><td>Opt-in CPU Sets isolation (&lt;5 MB)</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+        <tr><td>Free, open-source, zero WebView2/Electron</td><td class="yes">Yes</td><td class="no">Paid/Electron</td><td class="yes">Yes</td><td class="part">PS1/WPF</td><td class="part">Playbook</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      document.getElementById('tab-etw').classList.toggle('hidden', btn.dataset.tab !== 'etw');
+      document.getElementById('tab-bench').classList.toggle('hidden', btn.dataset.tab !== 'bench');
+    });
+  });
+</script>
+</body>
+</html>

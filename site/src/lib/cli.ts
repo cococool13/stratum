@@ -12,13 +12,13 @@ export const CLI_COMMANDS: CliCommand[] = [
   { name: "revert", purpose: "Roll back applied transactions in strict reverse ledger order.", example: "stratum revert --ledger stratum-ledger.json", flags: "--ledger --dry-run --yes" },
   { name: "catalog", purpose: "Print the 4-tier rule catalog (guided table on a terminal, pure JSON when piped or with --json).", example: "stratum catalog --max-tier 4", flags: "--max-tier (4)" },
   { name: "myths", purpose: "Print the debunked folklore and placebo tweaks Stratum rejects.", example: "stratum myths", flags: "" },
-  { name: "session", purpose: "Compute the opt-in, under 5 MB Session Isolation CPU Sets plan. Zero-resident by default.", example: "stratum session", flags: "--fingerprint" },
+  { name: "session", purpose: "Compute or live-apply opt-in <5 MB Session Isolation CPU Sets (SetProcessDefaultCpuSets). Zero-resident by default.", example: "stratum session --pin-game-pid 1234", flags: "--fingerprint --pin-game-pid --quarantine-pid --clear-pid" },
   { name: "gpu", purpose: "Emit a stripped GPU driver plan and shader cache cleanup paths.", example: "stratum gpu --vendor nvidia", flags: "--vendor (nvidia)" },
   { name: "drift-task", purpose: "Emit the zero-resident Scheduled Task that reconciles drift after Windows Update.", example: "stratum drift-task --auto-reconcile", flags: "--exe-path --auto-reconcile" },
 ];
 
-export const ISO_SAFE = "stratum iso --edition ltsc2024 --profile servicing-safe --emit-unattend autounattend.xml";
-export const ISO_DEEP = "stratum iso --edition ltsc2024 --profile og-deep-strip --allow-cbs-breaking --emit-unattend autounattend.xml";
+export const ISO_SAFE = "stratum iso --edition ltsc2024 --profile servicing-safe --emit-unattend autounattend.xml --emit-script Compile-StratumISO.ps1";
+export const ISO_DEEP = "stratum iso --edition ltsc2024 --profile og-deep-strip --allow-cbs-breaking --emit-unattend autounattend.xml --emit-script Compile-StratumISO.ps1";
 export const VHDX = "stratum vhdx --parent D:\\StratumLab\\Stock-Parent.vhdx --child D:\\StratumLab\\Stratum-Child.vhdx --size-gb 80 --edition pro";
 export const UEFI_AUDIT = "stratum uefi";
 export const UEFI_PATCH = 'stratum uefi --nvram-in nvram.txt --question "Global C-state Control" --option Disabled';

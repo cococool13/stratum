@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-10T15:25:00Z",
+  "duration_seconds": 15,
+  "dpc_stats": [
+    { "module_name": "Wdf01000.sys", "count": 160684, "mean_us": 2.37, "p99_us": 12.0, "max_us": 46.3, "total_ms": 381.2 },
+    { "module_name": "nvlddmkm.sys", "count": 399, "mean_us": 9.58, "p99_us": 45.0, "max_us": 57.4, "total_ms": 3.82 },
+    { "module_name": "ntoskrnl.exe", "count": 318, "mean_us": 9.11, "p99_us": 50.0, "max_us": 69.6, "total_ms": 2.90 },
+    { "module_name": "dxgkrnl.sys", "count": 109, "mean_us": 11.92, "p99_us": 42.0, "max_us": 53.8, "total_ms": 1.30 },
+    { "module_name": "storport.sys", "count": 263, "mean_us": 2.98, "p99_us": 8.0, "max_us": 10.4, "total_ms": 0.78 },
+    { "module_name": "tcpip.sys", "count": 108, "mean_us": 3.07, "p99_us": 12.0, "max_us": 16.3, "total_ms": 0.33 },
+    { "module_name": "stornvme.sys", "count": 259, "mean_us": 0.81, "p99_us": 2.5, "max_us": 3.0, "total_ms": 0.21 }
+  ],
+  "isr_stats": [
+    { "module_name": "Wdf01000.sys", "count": 80473, "mean_us": 0.17, "p99_us": 5.0, "max_us": 43.1, "total_ms": 13.64 },
+    { "module_name": "dxgkrnl.sys", "count": 246, "mean_us": 25.79, "p99_us": 70.0, "max_us": 82.6, "total_ms": 6.35 },
+    { "module_name": "storport.sys", "count": 265, "mean_us": 0.51, "p99_us": 1.2, "max_us": 1.5, "total_ms": 0.13 }
+  ],
+  "max_dpc_us": 69.6,
+  "max_isr_us": 82.6,
+  "context_switches_per_sec": 0.0,
+  "presentmon": null,
+  "usb_jitter": null,
+  "etl_path": "C:\\stratum-work\\audit\\cohenpc-idle15s.etl"
+}

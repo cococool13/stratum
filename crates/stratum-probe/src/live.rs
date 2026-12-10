@@ -18,38 +18,122 @@ pub enum LiveProbeError {
     Io(#[from] std::io::Error),
 }
 
-/// Parses `xperf -a dpcisr -summary` or CSV DPC/ISR tables into structured DriverLatencyStat vectors.
+/// Parses `xperf -a dpcisr -summary` (WPT 10.x real format) or CSV DPC/ISR tables
+/// into structured DPC & ISR DriverLatencyStat vectors.
 pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<DriverLatencyStat>) {
-    let mut dpcs = Vec::new();
-    let mut isrs = Vec::new();
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Acc {
+        count: u64,
+        total_us: f64,
+        max_us: f64,
+    }
+
+    let mut dpc_map: HashMap<String, Acc> = HashMap::new();
+    let mut isr_map: HashMap<String, Acc> = HashMap::new();
     let mut section = "";
+    let mut active_hist_module: Option<String> = None;
 
     for raw in text.lines() {
         let line = raw.trim();
         let lower = line.to_ascii_lowercase();
-        if lower.contains("dpc summary")
+
+        if lower == "dpc info"
+            || lower.contains("dpc summary")
             || lower.starts_with("dpc ")
             || lower.contains("dpc usage by module")
             || lower.contains("total dpc")
         {
             section = "dpc";
+            active_hist_module = None;
             continue;
         }
-        if lower.contains("isr summary")
+        if lower == "isr info"
+            || lower.contains("isr summary")
             || lower.starts_with("isr ")
             || lower.contains("isr usage by module")
             || lower.contains("total isr")
         {
             section = "isr";
+            active_hist_module = None;
             continue;
         }
         if section.is_empty() || line.is_empty() || line.starts_with('-') || line.starts_with('=') {
             continue;
         }
 
-        // Format A: comma-separated `Module,Count,TotalUs,MaxUs`
+        let target = if section == "dpc" {
+            &mut dpc_map
+        } else {
+            &mut isr_map
+        };
+
+        // WPT 10.x real `xperf -a dpcisr -summary` histogram header:
+        // `Total = 165705 for module Wdf01000.sys`
+        if let Some(rest) = line.strip_prefix("Total =") {
+            let rest = rest.trim();
+            if let Some((cnt_str, mod_str)) = rest.split_once("for module") {
+                if let Ok(cnt) = cnt_str.trim().replace(',', "").parse::<u64>() {
+                    let module = mod_str.trim().trim_matches('"').to_string();
+                    if !module.is_empty() {
+                        target.entry(module.clone()).or_default().count = cnt;
+                        active_hist_module = Some(module);
+                    }
+                }
+            } else {
+                active_hist_module = None;
+            }
+            continue;
+        }
+
+        // Track bucket upper bound under an active `Total = N for module M` histogram block.
+        // Handles `0 .. 1: 120`, `[32, 64): 5`, or `32, 64, 5` forms.
+        if let Some(mod_name) = &active_hist_module {
+            let nums: Vec<f64> = line
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| s.parse::<f64>().ok())
+                .collect();
+            if nums.len() >= 3 && nums[2] > 0.0 {
+                let entry = target.entry(mod_name.clone()).or_default();
+                if nums[1] > entry.max_us {
+                    entry.max_us = nums[1];
+                }
+                continue;
+            }
+        }
+
+        // Format A: Real WPT 10.x `CPU Usage Summing By Module For the Whole Trace`:
+        // `<cpu0_usec> <pct>%, <cpu1_usec> <pct>%, ..., <ModuleName>`
         if line.contains(',') {
             let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+            if cols.len() >= 2
+                && let Some(last) = cols.last()
+            {
+                let last_clean = last.trim_matches('"');
+                let looks_like_module = last_clean.to_ascii_lowercase().ends_with(".sys")
+                    || last_clean.to_ascii_lowercase().ends_with(".exe")
+                    || last_clean.to_ascii_lowercase().ends_with(".dll");
+                if looks_like_module && cols[0].contains('%') {
+                    let mut sum_us = 0.0_f64;
+                    let mut parsed_any = false;
+                    for cell in &cols[..cols.len() - 1] {
+                        if let Some(first_tok) = cell.split_whitespace().next()
+                            && let Ok(v) = first_tok.replace(',', "").parse::<f64>()
+                        {
+                            sum_us += v;
+                            parsed_any = true;
+                        }
+                    }
+                    if parsed_any {
+                        target.entry(last_clean.to_string()).or_default().total_us = sum_us;
+                        continue;
+                    }
+                }
+            }
+
+            // Format B: Standard 4-column CSV `Module,Count,TotalUs,MaxUs`
             if cols.len() >= 4 {
                 let module = cols[0].trim_matches('"');
                 if !module.is_empty()
@@ -57,38 +141,26 @@ pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<Dr
                     && let (Ok(count), Ok(total_us)) = (cols[1].parse::<u64>(), cols[2].parse::<f64>())
                 {
                     let max_us = cols[3].parse::<f64>().unwrap_or(0.0);
-                    let stat = DriverLatencyStat {
-                        module_name: module.to_string(),
-                        count,
-                        mean_us: if count > 0 { total_us / (count as f64) } else { 0.0 },
-                        p99_us: max_us,
-                        max_us,
-                        total_ms: total_us / 1000.0,
-                    };
-                    if section == "dpc" {
-                        dpcs.push(stat);
-                    } else {
-                        isrs.push(stat);
-                    }
+                    let entry = target.entry(module.to_string()).or_default();
+                    entry.count = count;
+                    entry.total_us = total_us;
+                    entry.max_us = max_us;
                     continue;
                 }
             }
         }
 
-        // Format B: whitespace-separated xperf `-a dpcisr -summary` rows
-        // e.g., `Wdf01000.sys    165705    393922    ...` or `Wdf01000.sys  165705  393.922`
+        // Format C: Whitespace-separated `Module Count TotalUs MaxUs`
         let tokens: Vec<&str> = line.split_whitespace().collect();
         if tokens.len() >= 3
-            && (tokens[0].ends_with(".sys")
-                || tokens[0].ends_with(".SYS")
-                || tokens[0].ends_with(".exe")
-                || tokens[0].ends_with(".dll"))
+            && (tokens[0].to_ascii_lowercase().ends_with(".sys")
+                || tokens[0].to_ascii_lowercase().ends_with(".exe")
+                || tokens[0].to_ascii_lowercase().ends_with(".dll"))
             && let (Ok(count), Ok(val_time)) = (
                 tokens[1].replace(',', "").parse::<u64>(),
                 tokens[2].replace(',', "").parse::<f64>(),
             )
         {
-            // xperf `-summary` reports total time in microseconds (integer) or milliseconds (decimal).
             let total_us = if tokens[2].contains('.') {
                 val_time * 1000.0
             } else {
@@ -98,25 +170,39 @@ pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<Dr
                 .get(3)
                 .and_then(|s| s.replace(',', "").parse::<f64>().ok())
                 .unwrap_or_else(|| if count > 0 { total_us / (count as f64) } else { 0.0 });
-            let stat = DriverLatencyStat {
-                module_name: tokens[0].to_string(),
-                count,
-                mean_us: if count > 0 { total_us / (count as f64) } else { 0.0 },
-                p99_us: max_us,
-                max_us,
-                total_ms: total_us / 1000.0,
-            };
-            if section == "dpc" {
-                dpcs.push(stat);
-            } else {
-                isrs.push(stat);
-            }
+            let entry = target.entry(tokens[0].to_string()).or_default();
+            entry.count = count;
+            entry.total_us = total_us;
+            entry.max_us = max_us;
         }
     }
 
-    dpcs.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms));
-    isrs.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms));
-    (dpcs, isrs)
+    let finalize = |map: HashMap<String, Acc>| -> Vec<DriverLatencyStat> {
+        let mut out: Vec<DriverLatencyStat> = map
+            .into_iter()
+            .filter(|(_, a)| a.count > 0 || a.total_us > 0.0)
+            .map(|(module_name, a)| {
+                let mean_us = if a.count > 0 {
+                    a.total_us / (a.count as f64)
+                } else {
+                    0.0
+                };
+                let max_us = if a.max_us > 0.0 { a.max_us } else { mean_us };
+                DriverLatencyStat {
+                    module_name,
+                    count: a.count,
+                    mean_us,
+                    p99_us: max_us,
+                    max_us,
+                    total_ms: a.total_us / 1000.0,
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms).then_with(|| b.count.cmp(&a.count)));
+        out
+    };
+
+    (finalize(dpc_map), finalize(isr_map))
 }
 
 #[cfg(not(windows))]
@@ -244,5 +330,28 @@ dxgkrnl.sys        261      6737    86
         assert_eq!(d2[0].count, 165_705);
         assert_eq!(i2.len(), 1);
         assert_eq!(i2[0].module_name, "dxgkrnl.sys");
+
+        let wpt10_sample = "\
+DPC Info
+CPU Usage Summing By Module For the Whole Trace
+  250000 2.50%, 143922 1.44%, Wdf01000.sys
+    3645 0.04%,      0 0.00%, nvlddmkm.sys
+Total = 166113
+Total = 165705 for module Wdf01000.sys
+  [32, 64): 12
+Total = 408 for module nvlddmkm.sys
+ISR Info
+CPU Usage Summing By Module For the Whole Trace
+    6737 0.07%,      0 0.00%, dxgkrnl.sys
+Total = 261 for module dxgkrnl.sys
+";
+        let (d3, i3) = parse_xperf_dpcisr_summary(wpt10_sample);
+        assert_eq!(d3.len(), 2);
+        assert_eq!(d3[0].module_name, "Wdf01000.sys");
+        assert_eq!(d3[0].count, 165_705);
+        assert!((d3[0].total_ms - 393.922).abs() < 0.01);
+        assert_eq!(d3[0].max_us, 64.0);
+        assert_eq!(i3.len(), 1);
+        assert_eq!(i3[0].module_name, "dxgkrnl.sys");
     }
 }

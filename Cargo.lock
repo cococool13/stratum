@@ -2502,7 +2502,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stratum-catalog"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "clap",
@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-executor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-gpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "stratum-types",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "eframe",
  "serde_json",
@@ -2570,7 +2570,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-iso"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "serde",
@@ -2582,7 +2582,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-ledger"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "serde",
@@ -2594,7 +2594,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-probe"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "serde",
@@ -2606,7 +2606,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-session"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "stratum-types",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-solver"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "stratum-catalog",
@@ -2624,7 +2624,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-theme"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "stratum-types",
@@ -2634,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-types"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "serde",
@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "stratum-uefi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "serde",

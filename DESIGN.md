@@ -135,5 +135,5 @@ cd site
 npm install
 npm run build        # tsc + vite build, exits 0
 npm run contrast     # WCAG pairs for all three directions
-/Users/cococool/src/design-guard/taste-guard.sh "$PWD"
+./scripts/taste-guard.sh "$PWD"
 ```

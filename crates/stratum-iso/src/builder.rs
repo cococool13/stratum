@@ -141,7 +141,7 @@ pub fn generate_iso_compiler_script(recipe: &IsoRecipe, recipe_sha256: &str) -> 
 <#
   Stratum Official-ISO Compiler Script (Recipe SHA-256: {recipe_sha256})
   Profile: {:?} | Edition: {:?} | Account: {}
-  Usage: .\Compile-StratumISO.ps1 -SourceIso "C:\Users\cococool\Downloads\Win11_25H2_English_x64_v2.iso" -OutputIso "C:\StratumLab\Stratum-Win11.iso"
+  Usage: .\Compile-StratumISO.ps1 -SourceIso "C:\ISOs\Win11_25H2_English_x64.iso" -OutputIso "C:\StratumLab\Stratum-Win11.iso"
 #>
 param(
   [Parameter(Mandatory=$true)][string]$SourceIso,

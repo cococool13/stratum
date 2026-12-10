@@ -50,8 +50,10 @@ pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<Dr
             continue;
         }
         if lower == "isr info"
+            || lower == "interrupt info"
             || lower.contains("isr summary")
             || lower.starts_with("isr ")
+            || lower.starts_with("interrupt ")
             || lower.contains("isr usage by module")
             || lower.contains("total isr")
         {
@@ -115,18 +117,18 @@ pub fn parse_xperf_dpcisr_summary(text: &str) -> (Vec<DriverLatencyStat>, Vec<Dr
                 let looks_like_module = last_clean.to_ascii_lowercase().ends_with(".sys")
                     || last_clean.to_ascii_lowercase().ends_with(".exe")
                     || last_clean.to_ascii_lowercase().ends_with(".dll");
-                if looks_like_module && cols[0].contains('%') {
+                if looks_like_module && cols.len() >= 3 {
                     let mut sum_us = 0.0_f64;
-                    let mut parsed_any = false;
+                    let mut parsed_cells = 0usize;
                     for cell in &cols[..cols.len() - 1] {
                         if let Some(first_tok) = cell.split_whitespace().next()
                             && let Ok(v) = first_tok.replace(',', "").parse::<f64>()
                         {
                             sum_us += v;
-                            parsed_any = true;
+                            parsed_cells += 1;
                         }
                     }
-                    if parsed_any {
+                    if parsed_cells >= 2 {
                         target.entry(last_clean.to_string()).or_default().total_us = sum_us;
                         continue;
                     }
@@ -334,24 +336,29 @@ dxgkrnl.sys        261      6737    86
         let wpt10_sample = "\
 DPC Info
 CPU Usage Summing By Module For the Whole Trace
-  250000 2.50%, 143922 1.44%, Wdf01000.sys
-    3645 0.04%,      0 0.00%, nvlddmkm.sys
-Total = 166113
-Total = 165705 for module Wdf01000.sys
+  250000 2.50, 143922 1.44, Wdf01000.sys
+    3645 0.04,      0 0.00, nvlddmkm.sys
+Total = 113239
+Total = 112964 for module Wdf01000.sys
   [32, 64): 12
-Total = 408 for module nvlddmkm.sys
-ISR Info
+Total = 275 for module nvlddmkm.sys
+Interrupt Info
 CPU Usage Summing By Module For the Whole Trace
-    6737 0.07%,      0 0.00%, dxgkrnl.sys
+    9500 0.09,   4585 0.05, Wdf01000.sys
+    6737 0.07,      0 0.00, dxgkrnl.sys
+Total = 56823
+Total = 56562 for module Wdf01000.sys
 Total = 261 for module dxgkrnl.sys
 ";
         let (d3, i3) = parse_xperf_dpcisr_summary(wpt10_sample);
         assert_eq!(d3.len(), 2);
         assert_eq!(d3[0].module_name, "Wdf01000.sys");
-        assert_eq!(d3[0].count, 165_705);
+        assert_eq!(d3[0].count, 112_964);
         assert!((d3[0].total_ms - 393.922).abs() < 0.01);
         assert_eq!(d3[0].max_us, 64.0);
-        assert_eq!(i3.len(), 1);
-        assert_eq!(i3[0].module_name, "dxgkrnl.sys");
+        assert_eq!(i3.len(), 2);
+        assert_eq!(i3[0].module_name, "Wdf01000.sys");
+        assert_eq!(i3[0].count, 56_562);
+        assert!((i3[0].total_ms - 14.085).abs() < 0.01);
     }
 }

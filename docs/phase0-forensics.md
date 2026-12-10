@@ -32,6 +32,23 @@
 - **ReviOS (`ifeo.yml`, `explorer.yml`, `FINALIZE.cmd`, `search.yml`, `kernel.yml`):** Sets `lsass.exe`, `sihost.exe`, `fontdrvhost.exe` to Idle CPU priority (`CpuPriorityClass=1`); forces `explorer.exe` onto discrete GPU (`GpuPreference=2`); uses broken `wevtutil /q:false` instead of `/e:false`; ships 3 inverted/malformed registry values (`AllowCortana=1`, `EnableAccountNotifications=1`, malformed `HKCR\ms-gamebar`); enables Intel TSX by default (CVE-2019-11135).
 - **ReviOS `revert.yml` empirical field breakages:** `bbr2` breaks WebSockets; global `SvcHostSplitThresholdInKB` breaks `XboxGipSvc`; disabling `VulnerableDriverBlocklistEnable` breaks THE FINALS; disabling `bam` breaks Efficiency Mode; disabling `DPS` breaks Task Manager network telemetry.
 
-## 3. Pending Bare-Metal Windows Binary Dissection (Awaiting Linked Windows PC)
+## 3. Bare-Metal `COHENPC` Read-Only Forensics (Observed 2026-12-10)
 
-Once the Windows 11 PC link completes, REA will additionally inspect pristine Windows 11 kernel & driver binaries (`ntoskrnl.exe`, `dxgkrnl.sys`, `USBXHCI.SYS`, `nvlddmkm.sys`/`amdkmdag.sys`, `amd3dvcacheSvc`) directly from the host / official ISO WIM to extend cryptographic Evidence IDs to kernel-level knobs.
+- **Host:** `COHENPC`, Windows 11 Pro 26H2 (`26300.9974`), `i9-13900K` (8 P-cores SMT + 16 E-cores = 32 logical), `64 GiB DDR5-6400`, `ASUS ROG MAXIMUS Z790 DARK HERO` (AMI Aptio V BIOS `2202`), `RTX 4060 Ti` (`nvlddmkm.sys` `32.0.16.2147`), `Intel I226-V`, `Razer Viper V3 Pro`, `1,751.55 GB` free on `C:`.
+- **Kernel & driver SHA-256 baseline:**
+  - `ntoskrnl.exe` (`10.0.26100.9974`, 13,172,176 B): `F6F275F67C7EF44FC2DF2D828658FB31EAFFD41018AC5A0FD9440E08D9912C30`
+  - `dxgkrnl.sys` (`10.0.26100.9974`, 5,320,064 B): `1B852557D70F11541A8452C9FD058EB841557B66712DE47BA5A7D0B531D4DDAA`
+  - `USBXHCI.SYS` (`10.0.26100.8972`, 810,336 B): `EB7DB378D5D74194940D338306A64AFCDFE11EA5A95437F1270814283FAD7FDD`
+  - `nvlddmkm.sys` (`32.0.16.2147`, 102,285,544 B): `65D6A3F5D8AF3955A3E7026FE650343C9C3101B94C14224164A9D27AF6E03774`
+- **Observed `Avallon Tweaking Utility` facts (correcting web assumptions):**
+  - `Avallon Tweaking Utility.exe` is **222,936,992 bytes (222.9 MB)** (vs. Stratum's **1.6 MB** native Rust PE binary) and **is** Authenticode-signed (`Valid`, SHA-256 `F40F44D781ADF999443F5F7184C1FFECC07CCF76DC5D910593165D1164CF113B`).
+  - `Avallon's Power Plan` (`22222222-2222-2222-2222-222222222222`) sets `IDLEDISABLE=1`, `PERFCHECK=5000 ms` (vs. 30 ms Balanced), `CPMINCORES=100%`, `PERFEPP=5%/5%/0%`, `HeteroPolicy=2`, `PCIe ASPM=0`, `USB Selective Suspend=0`, `NVMe NOPPME=0`, and `NVMe APST/Idle=0`.
+- **Real bottlenecks Stratum immediately diagnosed on `COHENPC` (`docs/cohenpc-fingerprint.json`):**
+  1. `DIAG_REBAR_OFF`: RTX 4060 Ti largest BAR range is 32 MiB (no >256 MiB Large Memory Range), despite AMI Aptio V Z790 Dark Hero support.
+  2. `DIAG_USB_HIGH_POLL_CONTENTION`: Razer Viper V3 Pro, MonsGeek Keyboard, and Xbox 360 Controller all share the Z790 PCH chipset xHCI controller (`PCI\VEN_8086&DEV_7A60`) while a second Maple Ridge xHCI controller (`PCI\VEN_8086&DEV_1138`) sits unused for mouse input.
+  3. Intel I226-V runs with Interrupt Moderation `Disabled` (`ITR=0`) and unconfirmed RSS (`Get-NetAdapterRss` returned empty).
+  4. `Avallon's Power Plan` raises `PERFCHECK` to `5,000 ms` and disables C-states (`IDLEDISABLE=1`) on a 24-core/32-thread hybrid i9-13900K.
+- **Stratum standalone Windows binary REA audit (`stratum.exe`, 1.6 MB):**
+  - Hardening (`ev_2b6a99ba...`): `dynamic_base=enabled`, `high_entropy_va=enabled`, `nx_compat=enabled`.
+  - Imports (`ev_ff230e67...`, imphash `5abb8374c054c76df49d5eeb44b59c05`): natively links `GetSystemCpuSetInformation` in `kernel32.dll` with zero Electron/WebView2/GUI bloat.
+

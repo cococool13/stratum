@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "hostname": "COHENPC",
+  "os": {
+    "edition": "Microsoft Windows 11 Pro 26H2",
+    "build_number": 26300,
+    "ubr": 9974,
+    "is_ltsc": false,
+    "is_admin": false,
+    "active_power_scheme_guid": "22222222-2222-2222-2222-222222222222",
+    "game_bar_installed": false,
+    "amd_3d_vcache_service_present": false
+  },
+  "cpu": {
+    "vendor": "intel",
+    "brand": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "physical_cores": 24,
+    "logical_processors": 32,
+    "topology_class": "intel_hybrid_p_e",
+    "cpu_set_groups": [
+      {
+        "id": 0,
+        "efficiency_class": 1,
+        "last_level_cache_group": 0,
+        "logical_processors": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+        "is_vcache_ccd": false
+      },
+      {
+        "id": 1,
+        "efficiency_class": 0,
+        "last_level_cache_group": 0,
+        "logical_processors": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+        "is_vcache_ccd": false
+      }
+    ],
+    "virtualization_enabled": true
+  },
+  "gpus": [
+    {
+      "vendor": "nvidia",
+      "name": "NVIDIA GeForce RTX 4060 Ti",
+      "pnp_device_id": "PCI\\VEN_10DE&DEV_2803&SUBSYS_40FB1458&REV_A1\\4&256A0AA8&0&0008",
+      "driver_version": "32.0.16.2147",
+      "msi_enabled": true,
+      "msi_limit": null,
+      "interrupt_affinity_mask": null,
+      "rebar_enabled": false,
+      "hags_enabled": true,
+      "vram_mb": 8192
+    }
+  ],
+  "usb_controllers": [
+    {
+      "name": "Intel(R) USB 3.20 eXtensible Host Controller - 1.20 (Z790 PCH Chipset)",
+      "pnp_device_id": "PCI\\VEN_8086&DEV_7A60&SUBSYS_88821043&REV_11\\3&11583659&0&A0",
+      "root_origin": "chipset",
+      "msi_enabled": true,
+      "interrupt_affinity_mask": null,
+      "attached_high_polling_hid": true,
+      "shared_with_bandwidth_devices": true
+    },
+    {
+      "name": "Intel(R) USB 3.10 eXtensible Host Controller - 1.10 (Maple Ridge)",
+      "pnp_device_id": "PCI\\VEN_8086&DEV_1138&SUBSYS_00000000&REV_00\\6&30F7BE72&0&001000E4",
+      "root_origin": "add_in_card",
+      "msi_enabled": true,
+      "interrupt_affinity_mask": null,
+      "attached_high_polling_hid": false,
+      "shared_with_bandwidth_devices": false
+    }
+  ],
+  "network_adapters": [
+    {
+      "name": "Intel(R) Ethernet Controller I226-V #2",
+      "pnp_device_id": "PCI\\VEN_8086&DEV_125C&SUBSYS_88671043&REV_06\\4&244021C&0&00E3",
+      "is_wireless": false,
+      "msi_enabled": true,
+      "rss_enabled": null,
+      "eee_enabled": false,
+      "interrupt_moderation": "Disabled"
+    }
+  ],
+  "uefi": {
+    "motherboard_vendor": "ASUSTeK COMPUTER INC.",
+    "motherboard_model": "ROG MAXIMUS Z790 DARK HERO",
+    "bios_vendor": "ami_aptio",
+    "bios_version": "2202",
+    "secure_boot_enabled": true,
+    "tpm_2_0_present": true,
+    "vbs_running": false,
+    "hvci_running": false,
+    "memory_speed_mhz": 6400,
+    "memory_rated_xmp_mhz": 6400,
+    "is_laptop_or_oem_battery": false
+  },
+  "anti_cheats": [
+    {
+      "kind": "easy_anti_cheat",
+      "installed": true,
+      "service_running": false
+    },
+    {
+      "kind": "battl_eye",
+      "installed": true,
+      "service_running": false
+    }
+  ]
+}

@@ -76,11 +76,20 @@ $batt = Get-CimInstance Win32_Battery
 $mem = Get-CimInstance Win32_PhysicalMemory
 $gpus = Get-CimInstance Win32_VideoController
 $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard
-$tpm = Get-Tpm
-$sb = Confirm-SecureBootUEFI
+$tpm = Get-Tpm -ErrorAction SilentlyContinue
+$tpmPresent = if ($null -ne $tpm) { [bool]$tpm.TpmPresent } else {
+  $null -ne (Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Trusted Platform Module 2\.0' -and $_.Status -eq 'OK' })
+}
+$sb = try { Confirm-SecureBootUEFI } catch {
+  ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction SilentlyContinue).UEFISecureBootEnabled -eq 1)
+}
 $ubr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
 $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers').HwSchMode
-$scheme = (powercfg /getactivescheme) -replace '.*GUID:\s*([0-9a-fA-F-]+).*','$1'
+$schemeRaw = (powercfg /getactivescheme)
+$scheme = $schemeRaw -replace '.*GUID:\s*([0-9a-fA-F-]+).*','$1'
+$hidHighPoll = $null -ne (Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object {
+  $_.Name -match 'Viper V3 Pro|DeathAdder V3|PRO X SUPERLIGHT 2|8K|8000Hz|Wooting'
+})
 $acDefs = @(
   @{ kind='riot_vanguard'; svc='vgk' },
   @{ kind='faceit_ac'; svc='FACEIT' },
@@ -135,7 +144,8 @@ $nics = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PNPDeviceID -li
   bios_vendor = [string]$bios.Manufacturer
   bios_ver = [string]$bios.SMBIOSBIOSVersion
   secure_boot = [bool]$sb
-  tpm_present = [bool]$tpm.TpmPresent
+  tpm_present = [bool]$tpmPresent
+  high_poll_hid = [bool]$hidHighPoll
   vbs = ($dg.VirtualizationBasedSecurityStatus -eq 2)
   hvci = ($dg.SecurityServicesRunning -contains 2)
   mem_speed = if ($mem) { [uint32]($mem | Measure-Object ConfiguredClockSpeed -Maximum).Maximum } else { $null }
@@ -215,7 +225,7 @@ $nics = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PNPDeviceID -li
             root_origin: UsbRootOrigin::Unknown,
             msi_enabled: u["msi"].as_bool().unwrap_or(false),
             interrupt_affinity_mask: None,
-            attached_high_polling_hid: false,
+            attached_high_polling_hid: raw["high_poll_hid"].as_bool().unwrap_or(false),
             shared_with_bandwidth_devices: false,
         })
         .collect();

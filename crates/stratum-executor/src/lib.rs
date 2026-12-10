@@ -320,6 +320,66 @@ fn capture_and_apply_windows(action: &ActionSpec) -> Result<CapturedBeforeState,
                 .map_err(|e| ExecError::CommandFailed(e.to_string()))?;
             Ok(CapturedBeforeState::BcdValue { value: None })
         }
+        ActionSpec::AppxRemove {
+            package_pattern,
+            remove_provisioned,
+        } => {
+            let ps = if *remove_provisioned {
+                format!(
+                    "Get-AppxPackage -AllUsers '*{package_pattern}*' | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue; \
+                     Get-AppxProvisionedPackage -Online | Where-Object {{ $_.DisplayName -like '*{package_pattern}*' }} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue"
+                )
+            } else {
+                format!(
+                    "Get-AppxPackage '*{package_pattern}*' | Remove-AppxPackage -ErrorAction SilentlyContinue"
+                )
+            };
+            let _ = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+                .output()
+                .map_err(|e| ExecError::CommandFailed(e.to_string()))?;
+            Ok(CapturedBeforeState::AppxInstalled {
+                full_name: package_pattern.clone(),
+            })
+        }
+        ActionSpec::DeviceMsiMode {
+            device_class,
+            enable_msi,
+            message_limit,
+        } => {
+            let class_query = match device_class {
+                DeviceClassTarget::PrimaryGpu => "Win32_VideoController",
+                DeviceClassTarget::PrimaryNic => "Win32_NetworkAdapter",
+                DeviceClassTarget::MouseUsbXhci => "Win32_USBController",
+                DeviceClassTarget::NvmeController => "Win32_SCSIController",
+            };
+            let val = if *enable_msi { 1 } else { 0 };
+            let limit_cmd = match message_limit {
+                Some(lim) => format!("Set-ItemProperty -Path $msiKey -Name 'MessageNumberLimit' -Type DWord -Value {lim};"),
+                None => String::new(),
+            };
+            let ps = format!(
+                "$devs = Get-CimInstance {class_query} | Where-Object {{ $_.PNPDeviceID -like 'PCI\\*' }}; \
+                 foreach ($d in $devs) {{ \
+                   $msiKey = \"HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\$($d.PNPDeviceID)\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties\"; \
+                   New-Item -Path $msiKey -Force | Out-Null; \
+                   Set-ItemProperty -Path $msiKey -Name 'MSISupported' -Type DWord -Value {val}; \
+                   {limit_cmd} \
+                 }}"
+            );
+            let out = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+                .output()
+                .map_err(|e| ExecError::CommandFailed(e.to_string()))?;
+            if !out.status.success() {
+                return Err(ExecError::CommandFailed(
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                ));
+            }
+            Ok(CapturedBeforeState::OpaqueSnapshot {
+                note: format!("PCI MSI {:?} -> {enable_msi}", device_class),
+            })
+        }
         other => Ok(CapturedBeforeState::OpaqueSnapshot {
             note: format!("staged specialized action: {:?}", other),
         }),

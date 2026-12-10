@@ -1,4 +1,5 @@
 mod debloat;
+mod extended;
 mod gpu_display;
 mod kernel;
 mod myths;
@@ -24,6 +25,7 @@ pub fn all_rules() -> Vec<RuleSpec> {
     rules.extend(debloat::rules());
     rules.extend(security::rules());
     rules.extend(uefi::rules());
+    rules.extend(extended::rules());
     rules
 }
 

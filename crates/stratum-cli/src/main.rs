@@ -85,16 +85,31 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Emit WPR `.wprp` trace profile or evaluate a hillclimb A/B verdict from two ProbeReport JSONs.
+    /// Emit WPR `.wprp` trace profile, run a live Windows ETW capture, or evaluate a hillclimb A/B verdict.
     Probe {
         #[arg(long)]
         emit_wprp: Option<PathBuf>,
+        #[arg(long)]
+        live: bool,
+        #[arg(long, default_value_t = 15)]
+        duration: u32,
+        #[arg(long, default_value = "stratum-probe-out")]
+        work_dir: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
         #[arg(long)]
         baseline: Option<PathBuf>,
         #[arg(long)]
         candidate: Option<PathBuf>,
         #[arg(long)]
         rule_id: Option<String>,
+    },
+    /// Run native bare-metal latency micro-benchmarks (QPC timer jitter, scheduler wakeup, DRAM latency).
+    Bench {
+        #[arg(long)]
+        quick: bool,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Run 3-layer UEFI/BIOS audit or generate an AMI SCEWIN patch plan with backup hash.
     Uefi {
@@ -225,11 +240,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Commands::Probe {
             emit_wprp,
+            live,
+            duration,
+            work_dir,
+            out,
             baseline,
             candidate,
             rule_id,
         } => {
-            if let Some(p) = emit_wprp {
+            if live {
+                let report = stratum_probe::run_live_etw_probe(duration, &work_dir)?;
+                let json = serde_json::to_string_pretty(&report)?;
+                if let Some(p) = out {
+                    fs::write(p, &json)?;
+                }
+                println!("{json}");
+            } else if let Some(p) = emit_wprp {
                 fs::write(&p, stratum_probe::generate_wpr_profile_xml())?;
                 println!("Wrote WPR profile to {}", p.display());
             } else if let (Some(b), Some(c)) = (baseline, candidate) {
@@ -244,6 +270,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 println!("{}", stratum_probe::generate_wpr_profile_xml());
             }
+        }
+        Commands::Bench { quick, out } => {
+            let report = stratum_probe::run_full_benchmark(quick);
+            let json = serde_json::to_string_pretty(&report)?;
+            if let Some(p) = out {
+                fs::write(p, &json)?;
+            }
+            println!("{json}");
         }
         Commands::Uefi {
             fingerprint,

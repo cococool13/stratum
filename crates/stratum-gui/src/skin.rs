@@ -1,10 +1,15 @@
 //! The shared skin, applied to egui: visuals, the atmospheric canvas, film grain, CRT scanlines.
 
 use eframe::egui::{
-    self, Color32, ColorImage, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke,
-    TextStyle, TextureHandle, TextureOptions, TextureWrapMode, Visuals,
+    self, Color32, ColorImage, FontData, FontDefinitions, FontFamily, FontId, Mesh, Painter, Pos2,
+    Rect, Shape, Stroke, TextStyle, TextureHandle, TextureOptions, TextureWrapMode, Visuals,
 };
+use std::sync::Arc;
 use stratum_theme::{Rgb, ThemePalette};
+
+const GABARITO_REGULAR: &[u8] = include_bytes!("../assets/fonts/Gabarito-Regular.ttf");
+const GABARITO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Gabarito-SemiBold.ttf");
+const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 
 pub fn c(rgb: Rgb) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
@@ -29,6 +34,48 @@ pub fn mono(size: f32) -> FontId {
 
 pub fn sans(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
+}
+
+pub fn display(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("display".into()))
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "gabarito-regular".into(),
+        Arc::new(FontData::from_static(GABARITO_REGULAR)),
+    );
+    fonts.font_data.insert(
+        "gabarito-semibold".into(),
+        Arc::new(FontData::from_static(GABARITO_SEMIBOLD)),
+    );
+    fonts.font_data.insert(
+        "jetbrains-mono".into(),
+        Arc::new(FontData::from_static(JETBRAINS_MONO)),
+    );
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "gabarito-regular".into());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .insert(0, "jetbrains-mono".into());
+    let mut display_chain = vec!["gabarito-semibold".into(), "gabarito-regular".into()];
+    if let Some(prop) = fonts.families.get(&FontFamily::Proportional) {
+        for f in prop {
+            if f != "gabarito-regular" {
+                display_chain.push(f.clone());
+            }
+        }
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name("display".into()), display_chain);
+    ctx.set_fonts(fonts);
 }
 
 const GRAIN_TILE: usize = 128;
@@ -102,6 +149,7 @@ fn tiled() -> TextureOptions {
 
 impl Skin {
     pub fn new(ctx: &egui::Context, p: ThemePalette) -> Self {
+        install_fonts(ctx);
         let triad_px = p.scanline_triad_px.max(18);
         let skin = Self {
             p,
@@ -180,7 +228,7 @@ impl Skin {
             style.spacing.button_padding = egui::vec2(14.0, 7.0);
             style.spacing.interact_size.y = 32.0;
             style.text_styles = [
-                (TextStyle::Heading, sans(30.0)),
+                (TextStyle::Heading, display(30.0)),
                 (TextStyle::Body, sans(15.0)),
                 (TextStyle::Button, sans(15.0)),
                 (TextStyle::Monospace, mono(13.5)),

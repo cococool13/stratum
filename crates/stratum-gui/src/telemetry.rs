@@ -69,11 +69,19 @@ impl App {
                         "{} DPC rate",
                         top.map_or("No driver", |d| d.module_name.as_str())
                     ),
-                    source: format!(
-                        "{} reference capture, {} s",
-                        self.data.capture_host(),
-                        capture.duration_seconds
-                    ),
+                    source: if self.data.capture_is_live {
+                        format!(
+                            "Measured live on {}, {} s",
+                            self.data.capture_host(),
+                            capture.duration_seconds
+                        )
+                    } else {
+                        format!(
+                            "{} reference capture, {} s",
+                            self.data.capture_host(),
+                            capture.duration_seconds
+                        )
+                    },
                     alarm: self.plan.findings.iter().any(|f| f.code.contains("DPC")),
                 }
             }
@@ -228,11 +236,16 @@ impl App {
             );
         }
         ui.add_space(22.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if self.benchmark_running() {
                 note(ui, &skin, "Benchmark running on this machine.");
             } else if widgets::quiet_button(ui, &skin, "Run Benchmark").clicked() {
                 self.start_benchmark(&ctx);
+            }
+            if self.probe_running() {
+                note(ui, &skin, "Recording 10 s live ETW trace...");
+            } else if widgets::quiet_button(ui, &skin, "Run Live ETW Probe (10 s)").clicked() {
+                self.start_live_probe(&ctx);
             }
         });
     }

@@ -368,7 +368,7 @@ pub fn rules() -> Vec<RuleSpec> {
         // --- GPU & Display ---
         reg_rule(
             "gpu.wddm.disable_hags_ab_test",
-            "Disable Hardware-Accelerated GPU Scheduling (HAGS Off — A/B Diagnostic)",
+            "Disable Hardware-Accelerated GPU Scheduling (HAGS Off, A/B Diagnostic)",
             RuleCategory::GpuDisplay,
             RiskTier::Tier2FeatureTradeoff,
             EvidenceStatus::HardwareConditional,

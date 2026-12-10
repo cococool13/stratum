@@ -118,7 +118,7 @@ pub fn rules() -> Vec<RuleSpec> {
             category: RuleCategory::PowerManagement,
             tier: RiskTier::Tier2FeatureTradeoff,
             evidence_status: EvidenceStatus::HardwareConditional,
-            summary: "Sets Processor Core Parking Min Cores to 100% on single-CCD or uniform desktops—explicitly blocked on dual-CCD AMD X3D.".into(),
+            summary: "Sets Processor Core Parking Min Cores to 100% on single-CCD or uniform desktops. Explicitly blocked on dual-CCD AMD X3D.".into(),
             rationale: "Prevents core unpark latency on uniform desktops while strictly refusing to break dual-CCD X3D V-Cache parking.".into(),
             tradeoff_warning: Some("Increases idle CPU wattage and heat; blocked automatically on Dual-CCD X3D CPUs and laptops.".into()),
             requires_reboot: false,

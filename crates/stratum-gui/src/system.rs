@@ -6,7 +6,7 @@ use stratum_types::{GpuVendor, IsoProfile, IsoRecipe, MythVerdict, VhdxLabPlan, 
 
 use crate::app::App;
 use crate::home::{heading, kv_row, note};
-use crate::skin::{Skin, c, ca, mono, sans};
+use crate::skin::{Skin, c, ca, display, mono, sans};
 use crate::widgets;
 
 const SECTIONS: [&str; 6] = [
@@ -39,7 +39,7 @@ fn mono_lines(ui: &mut Ui, skin: &Skin, lines: &[String]) {
 impl App {
     pub(crate) fn view_system(&mut self, ui: &mut Ui) {
         let skin = self.skin.clone();
-        ui.label(RichText::new("System").font(sans(32.0)).color(skin.ink()));
+        ui.label(RichText::new("System").font(display(34.0)).color(skin.ink()));
         ui.add_space(16.0);
         match widgets::column_rects(ui, 0.2, 40.0, 760.0) {
             Some((left, right)) => {

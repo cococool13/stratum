@@ -63,7 +63,7 @@ pub fn diagnose(
         findings.push(DiagnosticFinding {
             code: "DIAG_DUAL_CCD_X3D_INVARIANT".into(),
             severity: FindingSeverity::Info,
-            title: "Dual-CCD AMD X3D detected — enforcing V-Cache CCD0 parking invariant".into(),
+            title: "Dual-CCD AMD X3D detected: enforcing V-Cache CCD0 parking invariant".into(),
             detail: "Core parking unpark-all and Game Bar removal are automatically blocked to prevent cross-CCD Infinity Fabric hops.".into(),
             recommended_rule_ids: vec!["power.x3d.preserve_balanced_parking".into()],
             manual_action: Some(

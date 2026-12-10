@@ -8,7 +8,7 @@ use stratum_theme::labels::{
 use stratum_types::{FindingSeverity, OptimizationPath};
 
 use crate::app::App;
-use crate::skin::{Skin, c, mono, sans};
+use crate::skin::{Skin, c, display, mono, sans};
 use crate::widgets;
 
 /// A ruled key/value row. Rows are separated by hairlines only, never boxed.
@@ -39,8 +39,7 @@ pub fn kv_row(ui: &mut Ui, skin: &Skin, key: &str, value: &str, value_mono: bool
 pub fn heading(ui: &mut Ui, skin: &Skin, text: &str) {
     ui.label(
         RichText::new(text)
-            .font(sans(17.0))
-            .strong()
+            .font(display(17.5))
             .color(skin.ink()),
     );
 }
@@ -66,7 +65,7 @@ impl App {
             .unwrap_or_default();
         ui.label(
             RichText::new(format!("{}  \u{00B7}  {gpu}", short_cpu(&fp.cpu.brand)))
-                .font(sans(40.0))
+                .font(display(42.0))
                 .color(skin.ink()),
         );
         ui.label(

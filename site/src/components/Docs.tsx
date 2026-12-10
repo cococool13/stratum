@@ -43,14 +43,14 @@ export function Docs() {
               <p>Stratum runs on Windows 11, x86_64. The CLI is one 1.56 MiB file with 131 imports and no delay-loaded DLLs. The GUI is 3.96 MiB, pure Rust, with no WebView2.</p>
               <InstallLine />
               <p>Then fingerprint, probe and plan. Nothing is written until you run apply without --dry-run.</p>
-              <Cmd text="stratum fingerprint --out fp.json" />
               <Cmd text="stratum probe --live --duration 10 --out probe.json" />
-              <Cmd text="stratum plan --fingerprint fp.json --probe probe.json --path new --max-tier 2" />
+              <Cmd text="stratum plan --probe probe.json --path new --max-tier 2" />
+              <Cmd text="stratum watch" />
             </article>
 
             <article id="cli" className="doc">
               <h3 className="h3">CLI reference</h3>
-              <p>Every command prints JSON, so the GUI and your scripts read the same output.</p>
+              <p>Interactive terminals print guided tables in the active theme; piped commands and --json print strict JSON for automation.</p>
               <ul className="clirows">
                 {CLI_COMMANDS.map((c) => (
                   <li key={c.name}>

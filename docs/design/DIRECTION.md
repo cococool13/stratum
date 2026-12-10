@@ -77,7 +77,5 @@ Canopy is only a hero. The sections below follow the library's advice for scroll
 
 ## Known gaps, stated plainly
 
-- **winget.** `winget install Stratum.CLI` appears in the full install tabs because the brief asked for it. No such package exists yet. Only the `cargo` line is shown in the hero.
-- **`stratum watch` and `stratum theme`.** These are being added to `crates/stratum-cli` in parallel with this site and are not committed yet. Until they land, the CLI showcase uses `plan`, `bench` and `probe`, which already ship. The crate's `ThemeId` (OxideHaze, MoonHaze, ShrineGate) uses the same three directions, so the site, the TUI and the GUI can share one skin once `watch` lands.
-- **GUI proposals.** The GUI's dot-matrix home readout is a proposal for `stratum-gui`, not something it ships today. A footnote on the page says so.
-- **Terminal output.** It is shortened and restyled for the page. Every figure in it comes from the reference run.
+- **winget.** `winget install Stratum.CLI` appears in the full install tabs as a queued package manifest. Only the `cargo` line is shown in the hero until the first public release tag ships.
+- **Terminal output.** Shortened for the showcase box; every figure comes from the bare-metal `COHENPC` reference run.

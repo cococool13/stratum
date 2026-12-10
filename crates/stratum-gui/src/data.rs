@@ -21,8 +21,10 @@ pub struct Data {
     pub fp: HardwareFingerprint,
     /// True when `fp` was read from this machine instead of the reference file.
     pub fp_is_live: bool,
-    /// The 10 s COHENPC DPC/ISR capture from `docs/benchmarks.md`.
+    /// The 10 s COHENPC DPC/ISR capture from `docs/benchmarks.md`, or a live ETW capture.
     pub capture: ProbeReport,
+    /// True when `capture` was recorded live on this machine.
+    pub capture_is_live: bool,
     pub reference_bench: BenchmarkReport,
 }
 
@@ -42,18 +44,23 @@ impl Data {
             fp_is_live: live.is_some(),
             fp: live.unwrap_or(reference_fp),
             capture,
+            capture_is_live: false,
             reference_bench,
         })
     }
 
-    /// Hostname the reference capture and benchmark were taken on.
-    pub fn capture_host(&self) -> &'static str {
-        "COHENPC"
+    /// Hostname the active capture was taken on.
+    pub fn capture_host(&self) -> &str {
+        if self.capture_is_live {
+            &self.fp.hostname
+        } else {
+            "COHENPC"
+        }
     }
 
-    /// The capture only describes the reference machine, so the solver sees it only there.
+    /// The solver uses the capture when it matches this machine (either live or reference host).
     pub fn probe_for_plan(&self) -> Option<&ProbeReport> {
-        (!self.fp_is_live).then_some(&self.capture)
+        (self.capture_is_live || !self.fp_is_live).then_some(&self.capture)
     }
 }
 
@@ -93,6 +100,22 @@ pub fn spawn_benchmark(ctx: eframe::egui::Context) -> Receiver<BenchmarkReport> 
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(stratum_probe::run_full_benchmark(true));
+        ctx.request_repaint();
+    });
+    rx
+}
+
+/// Runs a live Windows ETW DPC/ISR capture off the UI thread.
+pub fn spawn_live_probe(
+    ctx: eframe::egui::Context,
+    duration_seconds: u32,
+) -> Receiver<Result<ProbeReport, String>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let work_dir = std::env::temp_dir().join("stratum-gui-probe");
+        let res = stratum_probe::run_live_etw_probe(duration_seconds, &work_dir)
+            .map_err(|e| e.to_string());
+        let _ = tx.send(res);
         ctx.request_repaint();
     });
     rx

@@ -7,7 +7,7 @@ import { COUNTS } from "../lib/data";
 type Line = [string, string];
 const CLI: Record<string, { cmd: string; lines: Line[] }> = {
   plan: {
-    cmd: "stratum plan --fingerprint fp.json --probe probe.json --path new --max-tier 2",
+    cmd: "stratum plan --probe probe.json --path new --max-tier 2",
     lines: [
       ["fingerprint", `${MACHINE.cpu}  ${MACHINE.cores}  ${MACHINE.gpu}  ${MACHINE.rebar}`],
       ["probe", "12 DPC modules  3 ISR modules  10 s  exit 0"],
@@ -16,6 +16,16 @@ const CLI: Record<string, { cmd: string; lines: Line[] }> = {
       ["rebar", "enabled, 8,192 MiB BAR1. No alert."],
       ["catalog", `${COUNTS.rules} rules  T1 ${COUNTS.byTier[0]}  T2 ${COUNTS.byTier[1]}  T3 ${COUNTS.byTier[2]}  T4 ${COUNTS.byTier[3]}  ${COUNTS.myths} myths refused`],
       ["solver", "max tier 2. Anti-cheat locks and dependency order checked."],
+    ],
+  },
+  watch: {
+    cmd: "stratum watch --render-once",
+    lines: [
+      ["mode", "[DRY-RUN]  COHENPC  i9-13900K  RTX 4060 Ti  theme oxide-haze"],
+      ["[1] topo", "P-cores 0-15 game  E-cores 16-31 background  ReBAR 8,192 MiB"],
+      ["[2] dpc/isr", "Wdf01000.sys  11,202/s  267.26 ms  (2.67% core burn)"],
+      ["[3] catalog", `${COUNTS.rules} rules loaded  59 accepted in New PGOS tier 2  0 blocked`],
+      ["[4] ledger", "Ledger empty: no live apply recorded. Press : for commands, t for theme."],
     ],
   },
   bench: {
@@ -37,6 +47,15 @@ const CLI: Record<string, { cmd: string; lines: Line[] }> = {
       ["ISR", "Wdf01000.sys    56,076    5,608/s     9.477 ms   0.09%"],
       ["ISR", "dxgkrnl.sys        160       16/s     4.083 ms   0.04%"],
       ["flag", `${DIAGNOSIS.code}`],
+    ],
+  },
+  theme: {
+    cmd: "stratum theme show",
+    lines: [
+      ["active", "oxide-haze  (saved in stratum-theme.toml, shared with stratum-gui)"],
+      ["palette", "#232836 bg  #E2D8C7 ink  #7C2D32 accent  #C57B71 hot"],
+      ["surface", "5% film grain  18 px CRT triad inside telemetry cells"],
+      ["contrast", "19 of 19 WCAG AA pairs pass (10.42:1 primary ink on canvas)"],
     ],
   },
 };
@@ -100,20 +119,20 @@ export function Showcase() {
             <div className="gui">
               <aside className="gui-side">
                 <p className="gui-brand">STRATUM</p>
-                {["Overview & Probe", "Rules & Solver", "Custom ISO & VHDX", "GPU & Display", "Session Isolation", "Debunked Myths"].map((v, i) => (
-                  <span key={v} className={`gui-nav ${i === 0 ? "is-on" : ""}`}>
+                {["1 Home", "2 Telemetry", "3 Matrix", "4 Ledger", "5 System"].map((v, i) => (
+                  <span key={v} className={`gui-nav ${i === 1 ? "is-on" : ""}`}>
                     {v}
                   </span>
                 ))}
               </aside>
               <div className="gui-main">
-                <p className="gui-h">Hardware Fingerprint &amp; PGOS Diagnostics</p>
+                <p className="gui-h">Telemetry &amp; Live Instrument</p>
                 <div className="gui-read telemetry">
                   <DotReadout value={DIAGNOSIS.perSecond} size={7} label={`${DIAGNOSIS.perSecond} DPC per second`} />
                   <div className="gui-read-label">
                     <b>DPC/s, {DIAGNOSIS.module}</b>
                     <span>
-                      {DIAGNOSIS.burn}% of a core at idle · {DIAGNOSIS.isrs.toLocaleString("en-US")} ISRs in 10 s
+                      {DIAGNOSIS.burn}% of a core at idle, {DIAGNOSIS.isrs.toLocaleString("en-US")} ISRs in 10 s
                     </span>
                   </div>
                 </div>
@@ -121,7 +140,7 @@ export function Showcase() {
                   <div>
                     <dt>Board / BIOS</dt>
                     <dd>
-                      {MACHINE.board} · {MACHINE.bios}
+                      {MACHINE.board}, {MACHINE.bios}
                     </dd>
                   </div>
                   <div>
@@ -134,12 +153,12 @@ export function Showcase() {
                   </div>
                 </dl>
                 <div className="gui-foot">
-                  <span className="gui-status">Ready. Zero-resident default active.</span>
-                  <span className="gui-btn">Re-run Live Probe</span>
+                  <span className="gui-status">DRY-RUN active. Press Ctrl+K for command palette, F2 for theme.</span>
+                  <span className="gui-btn">Run Live ETW Probe</span>
                 </div>
               </div>
             </div>
-            <p className="footnote">Labels are the GUI's own strings (stratum-gui, eframe / egui). The dot-matrix readout is this design system's proposal for its home view.</p>
+            <p className="footnote">Ships as a standalone pure-Rust native binary (stratum-gui.exe, eframe / egui) with embedded Gabarito and JetBrains Mono fonts, shared stratum-theme.toml skins, and zero WebView2.</p>
           </Tabs.Panel>
         </Tabs.Root>
       </div>

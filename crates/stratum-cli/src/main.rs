@@ -73,8 +73,9 @@ enum Commands {
     Myths,
     /// Solve a hardware- and anti-cheat-safe optimization plan (New PGOS or OG Classic).
     Plan {
+        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
         #[arg(long)]
-        fingerprint: PathBuf,
+        fingerprint: Option<PathBuf>,
         #[arg(long)]
         probe: Option<PathBuf>,
         #[arg(long, value_enum, default_value_t = CliPath::New)]
@@ -145,8 +146,9 @@ enum Commands {
     },
     /// Run 3-layer UEFI/BIOS audit or generate an AMI SCEWIN patch plan with backup hash.
     Uefi {
+        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
         #[arg(long)]
-        fingerprint: PathBuf,
+        fingerprint: Option<PathBuf>,
         #[arg(long)]
         nvram_in: Option<PathBuf>,
         #[arg(long)]
@@ -185,8 +187,9 @@ enum Commands {
     },
     /// Compute opt-in <5MB Session Isolation CPU Sets plan (zero-resident by default).
     Session {
+        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
         #[arg(long)]
-        fingerprint: PathBuf,
+        fingerprint: Option<PathBuf>,
     },
     /// Emit zero-resident post-Windows-Update drift reconciliation Scheduled Task XML.
     DriftTask {
@@ -344,7 +347,7 @@ fn main() -> AnyResult<()> {
             allow_anti_cheat_conflicts,
             out: plan_out,
         } => {
-            let fp: HardwareFingerprint = serde_json::from_str(&fs::read_to_string(fingerprint)?)?;
+            let fp = load_or_live_fingerprint(fingerprint)?;
             let probe_report: Option<ProbeReport> = match probe {
                 Some(p) => Some(serde_json::from_str(&fs::read_to_string(p)?)?),
                 None => None,
@@ -532,7 +535,7 @@ fn main() -> AnyResult<()> {
             question,
             option,
         } => {
-            let fp: HardwareFingerprint = serde_json::from_str(&fs::read_to_string(fingerprint)?)?;
+            let fp = load_or_live_fingerprint(fingerprint)?;
             if let (Some(nvram_path), Some(q), Some(opt)) = (nvram_in, question, option) {
                 stratum_uefi::verify_scewin_preflight(&fp, false)?;
                 let raw = fs::read_to_string(nvram_path)?;
@@ -639,7 +642,7 @@ fn main() -> AnyResult<()> {
             }
         }
         Commands::Session { fingerprint } => {
-            let fp: HardwareFingerprint = serde_json::from_str(&fs::read_to_string(fingerprint)?)?;
+            let fp = load_or_live_fingerprint(fingerprint)?;
             let plan = stratum_session::build_session_isolation_plan(&fp);
             if out.pretty {
                 print!("{}", render::session(&out.ink()?, &fp, &plan));
@@ -791,6 +794,13 @@ fn theme_json(
         "scanline_triad_px": palette.scanline_triad_px,
         "contrast": contrast,
     })
+}
+
+fn load_or_live_fingerprint(path: Option<PathBuf>) -> AnyResult<HardwareFingerprint> {
+    match path {
+        Some(p) => Ok(serde_json::from_str(&fs::read_to_string(p)?)?),
+        None => Ok(stratum_probe::collect_live_fingerprint()?),
+    }
 }
 
 fn tier_from_u8(v: u8) -> RiskTier {

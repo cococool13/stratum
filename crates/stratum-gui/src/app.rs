@@ -15,8 +15,8 @@ use stratum_probe::BenchmarkReport;
 use stratum_theme::labels::{short_cpu, short_gpu};
 use stratum_theme::{Rgb, ThemeId};
 use stratum_types::{
-    LedgerJournal, MythEntry, OptimizationPath, PlanRequest, ResolvedPlan, RiskTier, RuleCategory,
-    RuleSpec,
+    LedgerJournal, MythEntry, OptimizationPath, PlanRequest, ProbeReport, ResolvedPlan, RiskTier,
+    RuleCategory, RuleSpec,
 };
 
 use crate::capture::Capture;
@@ -125,6 +125,7 @@ pub struct App {
     sampler: Sampler,
     pub bench: Option<BenchmarkReport>,
     bench_rx: Option<Receiver<BenchmarkReport>>,
+    probe_rx: Option<Receiver<Result<ProbeReport, String>>>,
 
     pub tier_filter: usize,
     pub category: Option<RuleCategory>,
@@ -186,6 +187,7 @@ impl App {
             sampler: Sampler::spawn(cc.egui_ctx.clone()),
             bench: None,
             bench_rx: None,
+            probe_rx: None,
             tier_filter: 0,
             category: None,
             cursor_rule: None,
@@ -322,6 +324,16 @@ impl App {
         self.bench_rx.is_some()
     }
 
+    pub fn start_live_probe(&mut self, ctx: &Context) {
+        if self.probe_rx.is_none() {
+            self.probe_rx = Some(crate::data::spawn_live_probe(ctx.clone(), 10));
+        }
+    }
+
+    pub const fn probe_running(&self) -> bool {
+        self.probe_rx.is_some()
+    }
+
     pub fn open_rule(&mut self, id: &str) {
         self.view = View::Matrix;
         self.tier_filter = 0;
@@ -401,7 +413,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
     }
 
-    fn drain_background(&mut self) {
+    fn drain_background(&mut self, ctx: &Context) {
         self.sampler
             .active
             .store(self.view == View::Telemetry, Ordering::Relaxed);
@@ -419,6 +431,27 @@ impl App {
         {
             self.bench = Some(report);
             self.bench_rx = None;
+        }
+        if let Some(rx) = &self.probe_rx
+            && let Ok(res) = rx.try_recv()
+        {
+            self.probe_rx = None;
+            match res {
+                Ok(report) => {
+                    let dpcs = report.dpc_stats.len();
+                    let isrs = report.isr_stats.len();
+                    self.data.capture = report;
+                    self.data.capture_is_live = true;
+                    self.resolve();
+                    self.say(
+                        ctx,
+                        format!("Live ETW probe complete: {dpcs} DPC modules, {isrs} ISR modules."),
+                    );
+                }
+                Err(err) => {
+                    self.say(ctx, format!("Live ETW probe: {err}"));
+                }
+            }
         }
     }
 
@@ -843,7 +876,7 @@ impl eframe::App for App {
             self.capture = Some(capture);
         }
         self.follow_skin_file(ctx);
-        self.drain_background();
+        self.drain_background(ctx);
         self.keys(ctx);
         self.skin.paint_canvas(ctx, self.state_light());
         self.top_bar(ctx);

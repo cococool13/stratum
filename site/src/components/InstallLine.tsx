@@ -5,7 +5,7 @@ import { copyText } from "../lib/copy";
 
 export const INSTALL = [
   { id: "cargo", label: "cargo", cmd: "cargo install --path crates/stratum-cli", note: "From a clone of the repo. Builds stratum.exe for x86_64-pc-windows-msvc." },
-  { id: "winget", label: "winget", cmd: "winget install Stratum.CLI", note: "Windows Package Manager." },
+  { id: "winget", label: "winget", cmd: "winget install Stratum.CLI", note: "Windows Package Manager (manifest queued for first public tag)." },
   { id: "portable", label: "portable", cmd: ".\\stratum.exe fingerprint --out fingerprint.json", note: "One 1.56 MiB file. No installer, no runtime, nothing resident." },
 ] as const;
 

@@ -282,7 +282,7 @@ pub fn rules() -> Vec<RuleSpec> {
             category: RuleCategory::DebloatAiTelemetry,
             tier: RiskTier::Tier2FeatureTradeoff,
             evidence_status: EvidenceStatus::HardwareConditional,
-            summary: "Disables GameDVR background recording and Game Bar overlay hooks—automatically blocked on Dual-CCD AMD X3D CPUs.".into(),
+            summary: "Disables GameDVR background recording and Game Bar overlay hooks. Automatically blocked on Dual-CCD AMD X3D CPUs.".into(),
             rationale: "Removes DXGI overlay capture overhead on uniform / single-CCD systems, while protected from breaking dual-CCD X3D parking.".into(),
             tradeoff_warning: Some("Breaks Xbox Game Bar overlay & Gaming Copilot; strictly incompatible with AMD dual-CCD X3D automatic parking.".into()),
             requires_reboot: false,

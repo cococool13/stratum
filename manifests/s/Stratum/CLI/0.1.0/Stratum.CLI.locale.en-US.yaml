@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Stratum.CLI
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Stratum
+PublisherUrl: https://stratum-os.pages.dev
+PublisherSupportUrl: https://github.com/cococool13/stratum/issues
+PackageName: Stratum
+PackageUrl: https://stratum-os.pages.dev
+License: Apache-2.0
+LicenseUrl: https://github.com/cococool13/stratum/blob/main/LICENSE
+ShortDescription: Profile-guided Windows 11 OS compiler, live ETW diagnostics, atomic rollback ledger, and native Rust OS-shell GUI.
+Description: >-
+  Stratum fingerprints hardware topology, traces live Windows ETW DPC/ISR and PresentMon latency,
+  solves hardware- and anti-cheat-safe optimization plans across 93 classified 4-tier rules (while refusing 11 debunked myths),
+  and records every change in an atomic double-entry rollback ledger.
+Moniker: stratum
+Tags:
+  - windows
+  - optimization
+  - performance
+  - etw
+  - latency
+  - rust
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

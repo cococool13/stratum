@@ -9,6 +9,7 @@ stratum-types = { path = "../stratum-types" }
 
 [dev-dependencies]
 stratum-catalog = { path = "../stratum-catalog" }
+chrono.workspace = true
 
 [lints]
 workspace = true

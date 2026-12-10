@@ -109,6 +109,36 @@ pub fn diagnose(
                 manual_action: Some(format!("Inspect or update offending driver module: {culprit}")),
             });
         }
+        if p.duration_seconds > 0 {
+            let dur_s = f64::from(p.duration_seconds);
+            let dur_ms = dur_s * 1000.0;
+            for drv in &p.dpc_stats {
+                let dpc_per_sec = (drv.count as f64) / dur_s;
+                let core_share_pct = (drv.total_ms / dur_ms) * 100.0;
+                if dpc_per_sec > 5000.0 || core_share_pct > 1.5 {
+                    findings.push(DiagnosticFinding {
+                        code: "DIAG_DPC_STORM".into(),
+                        severity: FindingSeverity::Warning,
+                        title: format!(
+                            "Sustained DPC interrupt storm in {}: {:.0} DPC/s ({:.2}% of a CPU core)",
+                            drv.module_name, dpc_per_sec, core_share_pct
+                        ),
+                        detail: format!(
+                            "Even with low single-DPC max ({:.1} us), {} executed {} DPCs totaling {:.1} ms over {}s. Common causes: shared high-polling USB xHCI hubs or unmoderated NICs.",
+                            drv.max_us, drv.module_name, drv.count, drv.total_ms, p.duration_seconds
+                        ),
+                        recommended_rule_ids: vec![
+                            "usb.xhci.msi_mode".into(),
+                            "kernel.irq.isolate_gpu_nic_usb_affinity".into(),
+                        ],
+                        manual_action: Some(format!(
+                            "Audit devices backed by {} (move 4K/8K mouse to dedicated xHCI controller; verify NIC Interrupt Moderation & RSS).",
+                            drv.module_name
+                        )),
+                    });
+                }
+            }
+        }
         if let Some(pm) = &p.presentmon
             && pm.independent_flip_ratio < 0.90
         {
@@ -566,5 +596,33 @@ mod tests {
         assert!(codes.contains(&"DIAG_REBAR_OFF"));
         assert!(codes.contains(&"DIAG_USB_HIGH_POLL_CONTENTION"));
         assert!(codes.contains(&"DIAG_RAM_BELOW_XMP_EXPO"));
+    }
+
+    #[test]
+    fn pgos_detects_cohenpc_wdf_dpc_interrupt_storm_despite_low_max_dpc() {
+        let fp = sample_x3d_vanguard_pc();
+        let probe = ProbeReport {
+            schema_version: 1,
+            captured_at: chrono::Utc::now(),
+            duration_seconds: 15,
+            dpc_stats: vec![DriverLatencyStat {
+                module_name: "Wdf01000.sys".into(),
+                count: 160_684,
+                mean_us: 2.37,
+                p99_us: 12.0,
+                max_us: 46.3,
+                total_ms: 381.2,
+            }],
+            isr_stats: vec![],
+            max_dpc_us: 69.6,
+            max_isr_us: 82.6,
+            context_switches_per_sec: 12000.0,
+            presentmon: None,
+            usb_jitter: None,
+            etl_path: None,
+        };
+        let findings = diagnose(&fp, Some(&probe));
+        assert!(findings.iter().any(|f| f.code == "DIAG_DPC_STORM"));
+        assert!(!findings.iter().any(|f| f.code == "DIAG_DPC_SPIKE"));
     }
 }

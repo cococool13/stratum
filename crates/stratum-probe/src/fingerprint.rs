@@ -102,6 +102,14 @@ $acs = foreach ($d in $acDefs) {
   $s = Get-Service -Name $d.svc -ErrorAction SilentlyContinue
   @{ kind=$d.kind; installed=($null -ne $s); service_running=($null -ne $s -and $s.Status -eq 'Running') }
 }
+$rebarOn = $null
+$nvsmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+if ($null -ne $nvsmi) {
+  $barLine = (& $nvsmi.Source --query-gpu=bar1.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+  if ($barLine -match '^\s*(\d+)') {
+    $rebarOn = ([int]$Matches[1] -gt 256)
+  }
+}
 $gpuList = foreach ($g in $gpus) {
   if ($g.PNPDeviceID -like 'PCI\*') {
     $msiKey = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($g.PNPDeviceID)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
@@ -111,6 +119,7 @@ $gpuList = foreach ($g in $gpus) {
       pnp = [string]$g.PNPDeviceID
       driver = [string]$g.DriverVersion
       msi = ($msiVal -eq 1)
+      rebar = $rebarOn
       vram_mb = [uint64]([math]::Round(($g.AdapterRAM / 1MB)))
     }
   }
@@ -207,7 +216,7 @@ $nics = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PNPDeviceID -li
                 msi_enabled: g["msi"].as_bool().unwrap_or(false),
                 msi_limit: None,
                 interrupt_affinity_mask: None,
-                rebar_enabled: None,
+                rebar_enabled: g["rebar"].as_bool(),
                 hags_enabled: raw["hags"].as_bool(),
                 vram_mb: g["vram_mb"].as_u64().unwrap_or(0),
             }

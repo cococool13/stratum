@@ -44,7 +44,7 @@
       "msi_enabled": true,
       "msi_limit": null,
       "interrupt_affinity_mask": null,
-      "rebar_enabled": false,
+      "rebar_enabled": true,
       "hags_enabled": true,
       "vram_mb": 8192
     }

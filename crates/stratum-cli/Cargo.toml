@@ -19,7 +19,10 @@ stratum-gpu = { path = "../stratum-gpu" }
 stratum-iso = { path = "../stratum-iso" }
 stratum-session = { path = "../stratum-session" }
 stratum-executor = { path = "../stratum-executor" }
+stratum-theme = { path = "../stratum-theme" }
 clap.workspace = true
+chrono.workspace = true
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 serde_json.workspace = true
 
 [lints]

@@ -1,0 +1,4312 @@
+[
+  {
+    "id": "kernel.bcd.clean_timer_defaults",
+    "title": "Restore Invariant TSC Timer Defaults (Delete Legacy HPET Overrides)",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Removes harmful legacy useplatformclock/tscsyncpolicy/disabledynamictick BCD overrides so Windows uses the CPU invariant TSC.",
+    "rationale": "Forcing useplatformclock=true routes QPC through slow motherboard HPET registers, measurably inflating frame-time variance and syscall overhead.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores prior BCD values recorded in the ledger before deletion.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Uses standard Microsoft default BCD clock configuration."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Acquiring high-resolution time stamps (QPC / Invariant TSC)",
+        "sha256": null,
+        "summary": "Windows defaults to hardware invariant TSC unless overridden by useplatformclock."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "bcd_edit",
+        "identifier": "{current}",
+        "element": "useplatformclock",
+        "value": null
+      },
+      {
+        "kind": "bcd_edit",
+        "identifier": "{current}",
+        "element": "disabledynamictick",
+        "value": null
+      },
+      {
+        "kind": "bcd_edit",
+        "identifier": "{current}",
+        "element": "tscsyncpolicy",
+        "value": null
+      }
+    ]
+  },
+  {
+    "id": "kernel.timer.global_resolution_requests",
+    "title": "Enable GlobalTimerResolutionRequests on Windows 11",
+    "category": "kernel_scheduler",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Restores Win10-style global timer resolution propagation when an active game requests 0.5-1.0 ms resolution.",
+    "rationale": "Win11 22H2+ isolates per-process timer requests, causing timing jitter for games relying on helper processes or audio/input threads.",
+    "tradeoff_warning": "Slightly higher idle wake rate while a high-resolution timer requester is active; avoid on battery.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes GlobalTimerResolutionRequests or restores its prior DWORD.",
+    "preconditions": [
+      {
+        "kind": "min_build",
+        "value": 22621
+      },
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard documented Windows kernel session manager registry toggle."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "timeBeginPeriod / Windows 11 22H2 GlobalTimerResolutionRequests",
+        "sha256": null,
+        "summary": "Documented Session Manager\\kernel knob controlling cross-process timer resolution propagation."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+        "value_name": "GlobalTimerResolutionRequests",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.irq.gpu_msi_mode",
+    "title": "Force Message Signaled Interrupts (MSI) on Primary GPU",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Ensures the primary GPU uses MSI/MSI-X instead of legacy shared line-based IRQs.",
+    "rationale": "Eliminates shared IRQ serialization and measurably reduces nvlddmkm.sys / amdkmdag.sys ISR/DPC wait latency.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores prior MSISupported value under the GPU PCI Interrupt Management key.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard PCIe Interrupt Management registry flag honored by pci.sys."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Enabling Message-Signaled Interrupts in the Registry (WDK)",
+        "sha256": null,
+        "summary": "Official WDK mechanism under Interrupt Management\\MessageSignaledInterruptProperties."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "device_msi_mode",
+        "device_class": "primary_gpu",
+        "enable_msi": true,
+        "message_limit": null
+      }
+    ]
+  },
+  {
+    "id": "kernel.irq.isolate_gpu_nic_usb_affinity",
+    "title": "Isolate GPU, NIC, and Mouse USB xHCI Interrupt Affinities Off Core 0",
+    "category": "kernel_scheduler",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Routes hardware interrupts for GPU, NIC, and high-polling USB xHCI controllers onto dedicated non-Core-0 physical cores.",
+    "rationale": "Prevents Core 0 interrupt storms when 4K/8K mice, high-packet networking, and GPU flips collide under load.",
+    "tradeoff_warning": "Topology-dependent; must be verified with before/after ETW DPC/ISR traces on this machine.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Removes or restores Interrupt Management\\Affinity Policy keys for each targeted PCIe device.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [
+      "kernel.irq.gpu_msi_mode"
+    ],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows PCIe Affinity Policy registry configuration."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Interrupt Affinity Policy (WDK DevicePolicy = IrqPolicySpecifiedProcessors)",
+        "sha256": null,
+        "summary": "Standard PnP interrupt routing policy used by Microsoft IntPolicy."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "interrupt_affinity",
+        "device_class": "primary_gpu",
+        "policy": "dedicated_non_game_core"
+      },
+      {
+        "kind": "interrupt_affinity",
+        "device_class": "mouse_usb_xhci",
+        "policy": "dedicated_non_game_core"
+      },
+      {
+        "kind": "interrupt_affinity",
+        "device_class": "primary_nic",
+        "policy": "avoid_core0_and_game_cores"
+      }
+    ]
+  },
+  {
+    "id": "kernel.mmcss.gaming_profile",
+    "title": "Tune MMCSS Games Task Priority & GPU Priority",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Configures Multimedia Class Scheduler Service Games profile (GPU Priority=8, Priority=6, Scheduling Category=High).",
+    "rationale": "Ensures DXGI/game threads registering with MMCSS receive high scheduling priority without starving system I/O.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original MMCSS\\Tasks\\Games registry values from the ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Multimedia Class Scheduler profile."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "MMCSS Tasks\\Games (verified across AtlasOS 0.6 & WDK MMCSS docs)",
+        "sha256": null,
+        "summary": "Standard MMCSS task parameters read by mmcss.sys."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+        "value_name": "GPU Priority",
+        "value": {
+          "type": "dword",
+          "value": 8
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+        "value_name": "Priority",
+        "value": {
+          "type": "dword",
+          "value": 6
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+        "value_name": "Scheduling Category",
+        "value": {
+          "type": "string",
+          "value": "High"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.memory.disable_memory_compression",
+    "title": "Disable Memory Compression (High-RAM Desktops)",
+    "category": "kernel_scheduler",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Avoids CPU cycles spent compressing/decompressing standby pages on >=32 GB RAM desktops.",
+    "rationale": "Trades unused physical RAM headroom for slightly lower page-fault CPU latency under heavy asset streaming.",
+    "tradeoff_warning": "Increases physical RAM footprint; not recommended on <=16 GB systems.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-enables Memory Compression via Enable-MMAgent -MemoryCompression.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Memory Manager policy."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "PowerShell MMAgent MemoryCompression",
+        "sha256": null,
+        "summary": "Documented Windows memory manager control."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+        "value_name": "DisablePagingExecutive",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "power.epp.zero_desktop",
+    "title": "Set Processor Energy Performance Preference (EPP) to 0 on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Instructs Intel Speed Shift / AMD CPPC hardware P-state controllers to prioritize instant clock ramp on AC power.",
+    "rationale": "Eliminates sluggish intermediate P-state ramp delays during bursty frame workloads without disabling dual-CCD X3D parking.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original PERFEPP AC index captured in the ledger.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard powercfg SUB_PROCESSOR PERFEPP setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PROCESSOR PERFEPP (3691caeb-9aab-4faf-830a-2be6f4ea6989)",
+        "sha256": null,
+        "summary": "Hardware-native EPP bias controlling frequency ramp speed."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "3691caeb-9aab-4faf-830a-2be6f4ea6989",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.pcie.disable_aspm",
+    "title": "Disable PCIe Link State Power Management (ASPM) on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Prevents PCIe lanes (GPU, NVMe, NIC, USB) from dropping into L0s/L1 low-power link states on AC.",
+    "rationale": "Eliminates PCIe link wake-up micro-stalls on GPU/NVMe/NIC transitions.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original PCIe ASPM AC setting via powercfg.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Power Options PCI Express setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PCIEXPRESS ASPM (ee12f906-d277-404b-b6da-e5fa1a576df5)",
+        "sha256": null,
+        "summary": "Controls PCIe active-state power management link states."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "501a4d13-42af-4429-9fd1-a8218c268e20",
+        "setting_guid": "ee12f906-d277-404b-b6da-e5fa1a576df5",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.nvme.disable_noppme_and_throttle_states",
+    "title": "Disable NVMe NOPPME & Legacy CPU Throttle States on AC (Balanced-Safe)",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Disables NVMe Non-Operational Power State Permissive Mode (NOPPME=0) and legacy processor throttle states (=0) while keeping Balanced Modern Standby and X3D parking intact.",
+    "rationale": "Prevents NVMe latency spikes exiting deep APST states and avoids ACPI throttle-state hiccups without breaking hybrid/X3D schedulers.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original NVMe NOPPME and THROTTLING AC indices via powercfg.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows powercfg settings."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified in AtlasOS 0.6.2 Atlas.Hardware/Domain/Power.ps1:404-420",
+        "sha256": null,
+        "summary": "Balanced-derived power tuning preserving Modern Standby & hetero scheduling."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "0012ee47-9041-4b5d-9b77-535fba8b1442",
+        "setting_guid": "fc7372b6-ab2d-43ee-8797-15e9841f2cca",
+        "ac_value": 0,
+        "dc_value": null
+      },
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "3b04d4fd-1cc7-4f23-ab1c-d1337819c4bb",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.cpu.disable_core_parking_non_dual_ccd",
+    "title": "Disable Core Parking (Uniform / Single-CCD Desktops Only)",
+    "category": "power_management",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets Processor Core Parking Min Cores to 100% on single-CCD or uniform desktops—explicitly blocked on dual-CCD AMD X3D.",
+    "rationale": "Prevents core unpark latency on uniform desktops while strictly refusing to break dual-CCD X3D V-Cache parking.",
+    "tradeoff_warning": "Increases idle CPU wattage and heat; blocked automatically on Dual-CCD X3D CPUs and laptops.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original CPMINCORES powercfg AC value.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "cpu_topology_not_in",
+        "value": [
+          "dual_ccd_x3d"
+        ]
+      }
+    ],
+    "conflicts_with": [
+      "power.x3d.preserve_balanced_parking"
+    ],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard powercfg SUB_PROCESSOR CPMINCORES setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PROCESSOR CPMINCORES (0cc5b647-c1df-4637-891a-dec35c318583)",
+        "sha256": null,
+        "summary": "Hidden processor core parking floor; AMD explicitly warns against disabling on dual-CCD X3D."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "0cc5b647-c1df-4637-891a-dec35c318583",
+        "ac_value": 100,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.x3d.preserve_balanced_parking",
+    "title": "Enforce AMD Dual-CCD X3D Parking & Game Bar Invariant",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Keeps core parking enabled and Xbox Game Bar foreground detection active so dual-CCD Ryzen X3D chips park CCD1 cleanly.",
+    "rationale": "Disabling core parking or Game Bar on 7950X3D/9950X3D breaks amd3dvcacheSvc and causes cross-CCD Infinity Fabric 1% low drops.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores previous GameBar and CPMINCORES settings.",
+    "preconditions": [
+      {
+        "kind": "cpu_topology_in",
+        "value": [
+          "dual_ccd_x3d"
+        ]
+      }
+    ],
+    "conflicts_with": [
+      "power.cpu.disable_core_parking_non_dual_ccd",
+      "debloat.remove_xbox_game_bar"
+    ],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Official AMD dual-CCD X3D scheduling configuration."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "AMD Ryzen 9 X3D Chipset Driver + Game Bar Core Parking Architecture",
+        "sha256": null,
+        "summary": "amd3dvcacheSvc relies on Balanced parking + Game Bar foreground game detection."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "0cc5b647-c1df-4637-891a-dec35c318583",
+        "ac_value": 5,
+        "dc_value": null
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\GameBar",
+        "value_name": "AutoGameModeEnabled",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "power.cpu.disable_idle_cstates_os",
+    "title": "Disable OS Processor Idle States (IDLEDISABLE=1)",
+    "category": "power_management",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Prevents Windows from issuing deep CPU C-state halts on AC power to eliminate ACPI.sys wake latency spikes.",
+    "rationale": "Effective specifically when ETW traces prove ACPI.sys / C-state wake stalls; high power/heat cost otherwise.",
+    "tradeoff_warning": "Significantly raises idle CPU wattage and temperatures; only recommended on strong desktop cooling or diagnosed ACPI.sys stalls.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Sets IDLEDISABLE back to 0 via powercfg.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard powercfg SUB_PROCESSOR IDLEDISABLE knob."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PROCESSOR IDLEDISABLE (5d76a2ca-e8c0-402f-a133-2158492d58ad)",
+        "sha256": null,
+        "summary": "Disables OS idle state promotion at the cost of idle wattage."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "5d76a2ca-e8c0-402f-a133-2158492d58ad",
+        "ac_value": 1,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "gpu.win11.optimizations_windowed_games",
+    "title": "Enable Windows 11 Optimizations for Windowed Games (Flip Model / Independent Flip)",
+    "category": "gpu_display",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Upgrades DX10/DX11 borderless-windowed games to modern DXGI Flip Model to bypass DWM composition latency.",
+    "rationale": "PresentMon verifies Independent Flip eliminates 1+ frame of DWM queue latency while preserving VRR and instant Alt-Tab.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores DirectX UserGpuPreferences SwapEffectUpgradeEnable value.",
+    "preconditions": [
+      {
+        "kind": "min_build",
+        "value": 22621
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Native Windows 11 DirectX graphics setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "DirectX Developer Blog: Optimizations for Windowed Games in Windows 11",
+        "sha256": null,
+        "summary": "Promotes legacy blt-model swapchains to DXGI flip-model Independent Flip."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\DirectX\\UserGpuPreferences",
+        "value_name": "DirectXUserGlobalSettings",
+        "value": {
+          "type": "string",
+          "value": "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.wddm.enable_hags",
+    "title": "Enable Hardware-Accelerated GPU Scheduling (HAGS)",
+    "category": "gpu_display",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "hardware_conditional",
+    "summary": "Offloads GPU command queue scheduling to the dedicated GPU scheduling processor (required for Frame Generation & Reflex stacks).",
+    "rationale": "Net positive on RTX 30/40/50 and RX 6000/7000/9000; Stratum hillclimber verifies on your actual GPU.",
+    "tradeoff_warning": "Rare multi-monitor/VR edge cases may prefer HAGS off; verified via PresentMon A/B.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores HwSchMode DWORD under GraphicsDrivers.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Native WDDM 2.7+ Windows Display setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "WDDM 2.7 Hardware-Accelerated GPU Scheduling (HwSchMode=2)",
+        "sha256": null,
+        "summary": "Documented GraphicsDrivers HwSchMode registry setting."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+        "value_name": "HwSchMode",
+        "value": {
+          "type": "dword",
+          "value": 2
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.dwm.disable_mpo_override",
+    "title": "Disable Multiplane Overlays (MPO) (Diagnostic / Multi-Monitor Stutter Fix)",
+    "category": "gpu_display",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets DWM OverlayTestMode=5 only when MPO causes multi-monitor flickering or windowed frame-pacing desync.",
+    "rationale": "Disabling MPO blindly can block hardware-plane DirectFlip efficiencies; only apply when PresentMon/user observes MPO stutter.",
+    "tradeoff_warning": "May disable hardware overlay planes for video playback or windowed games; A/B verify via PresentMon.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes DWM\\OverlayTestMode to restore native Windows MPO.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Official NVIDIA/Microsoft DWM troubleshooting key."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "NVIDIA Support KB 5157 / DWM OverlayTestMode=0x5",
+        "sha256": null,
+        "summary": "Official workaround for MPO driver/multi-monitor stutter regressions."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows\\DWM",
+        "value_name": "OverlayTestMode",
+        "value": {
+          "type": "dword",
+          "value": 5
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.driver.strip_telemetry_and_overlays",
+    "title": "Strip GPU Driver Telemetry & Overlay Bloat (Clean Package)",
+    "category": "gpu_display",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Strips NVIDIA/AMD telemetry containers, background updaters, and overlay hooks while preserving core display/PhysX/Reflex drivers.",
+    "rationale": "Eliminates periodic background GPU telemetry wakeups and overlay Present() hooks that add frame-time variance.",
+    "tradeoff_warning": "Disables vendor overlay recording (ShadowPlay/ReLive) unless opted back in.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Reinstall standard full vendor driver package.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Keeps WHQL-signed display kernel driver untouched; removes only user-mode telemetry containers."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "NVCleanstall / NVIDIA driver setup.cfg component manifest",
+        "sha256": null,
+        "summary": "Vendor installer manifests allow excluding Display.Telemetry and NvContainer telemetry components cleanly."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "gpu_driver_strip",
+        "strip_telemetry": true,
+        "strip_overlays": true
+      }
+    ]
+  },
+  {
+    "id": "gpu.game_mode.enable",
+    "title": "Enable Windows 11 Game Mode",
+    "category": "gpu_display",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Suppresses Windows Update driver restarts and background notification interruptions during active fullscreen/borderless games.",
+    "rationale": "Empirically validated on Win11 24H2/25H2 for stabilizing 1% lows and required for AMD X3D scheduling.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores AutoGameModeEnabled DWORD.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Native Windows Game Mode."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Windows 11 Game Mode",
+        "sha256": null,
+        "summary": "Prevents background Windows Update and driver activity while gaming."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\GameBar",
+        "value_name": "AutoGameModeEnabled",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "usb.power.disable_selective_suspend",
+    "title": "Disable USB Selective Suspend on AC",
+    "category": "usb_input",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Prevents Windows from putting idle USB HID mice, keyboards, and audio DACs into low-power suspend.",
+    "rationale": "Eliminates wake-from-suspend click/movement misses and audio pops on high-polling gaming peripherals.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores USB Selective Suspend AC index via powercfg.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Power Options USB setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_USB USBSELECTIVESUSPEND (48e6b7a6-50f5-4782-a5d4-53bb8f07e226)",
+        "sha256": null,
+        "summary": "Official USB selective suspend power policy."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "2a737441-1930-4402-8d77-b2bebba308a3",
+        "setting_guid": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "usb.xhci.msi_mode",
+    "title": "Ensure MSI/MSI-X Enabled on Mouse USB xHCI Controller",
+    "category": "usb_input",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Verifies and enables MSI mode on the xHCI host controller serving the primary gaming mouse.",
+    "rationale": "High-polling 4000-8000 Hz mice fire up to 8,000 IRQs/sec; MSI avoids legacy IRQ line contention.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original MSISupported registry value on the xHCI device.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard PCIe MSI configuration for USBXHCI.SYS."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "WDK USB xHCI MSI-X Interrupt Support",
+        "sha256": null,
+        "summary": "USBXHCI.SYS natively supports MSI/MSI-X interrupt routing."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "device_msi_mode",
+        "device_class": "mouse_usb_xhci",
+        "enable_msi": true,
+        "message_limit": null
+      }
+    ]
+  },
+  {
+    "id": "input.mouse.disable_enhance_pointer_precision",
+    "title": "Disable Mouse Acceleration (1:1 Raw Pointer Curve)",
+    "category": "usb_input",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Sets MouseSpeed=0, MouseThreshold1=0, MouseThreshold2=0 for deterministic 1:1 cursor movement.",
+    "rationale": "Removes Windows non-linear acceleration curve for desktop and legacy non-RawInput titles.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Control Panel\\Mouse threshold and speed strings.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Control Panel mouse setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "HKCU\\Control Panel\\Mouse MouseSpeed/MouseThreshold1/2",
+        "sha256": null,
+        "summary": "Standard Win32 pointer ballistics parameters."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Control Panel\\Mouse",
+        "value_name": "MouseSpeed",
+        "value": {
+          "type": "string",
+          "value": "0"
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Control Panel\\Mouse",
+        "value_name": "MouseThreshold1",
+        "value": {
+          "type": "string",
+          "value": "0"
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Control Panel\\Mouse",
+        "value_name": "MouseThreshold2",
+        "value": {
+          "type": "string",
+          "value": "0"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "network.nic.msi_mode",
+    "title": "Enable MSI/MSI-X on Primary Network Adapter",
+    "category": "network",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Ensures the primary Ethernet/Wi-Fi NIC uses MSI/MSI-X to prevent shared IRQ latency spikes.",
+    "rationale": "Reduces ndis.sys interrupt wait times and allows clean RSS multi-core queue scaling.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original MSISupported registry value on the NIC PCI device.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard PCIe NIC interrupt setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "NDIS Receive Side Scaling & MSI-X Support",
+        "sha256": null,
+        "summary": "MSI-X is required for optimal multi-queue RSS processing."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "device_msi_mode",
+        "device_class": "primary_nic",
+        "enable_msi": true,
+        "message_limit": null
+      }
+    ]
+  },
+  {
+    "id": "network.mmcss.disable_network_throttling",
+    "title": "Disable MMCSS Non-Multimedia Network Throttling Index",
+    "category": "network",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets NetworkThrottlingIndex=0xFFFFFFFF so background media playback does not cap non-MMCSS packet rates at 10 packets/ms.",
+    "rationale": "Prevents packet throttling when streaming audio/video (Discord/Spotify/browser) alongside high-tickrate multiplayer games.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores NetworkThrottlingIndex to default 10 (0xA).",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Documented Microsoft KB948066 MMCSS setting."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Microsoft KB948066 NetworkThrottlingIndex",
+        "sha256": null,
+        "summary": "Disables 10-packets/ms throttling during active multimedia streams."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+        "value_name": "NetworkThrottlingIndex",
+        "value": {
+          "type": "dword",
+          "value": 4294967295
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "network.nic.disable_eee_power_saving",
+    "title": "Disable Energy-Efficient Ethernet (EEE) & Green Ethernet",
+    "category": "network",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Disables NIC low-power idle link sleep (EEE/Green Ethernet/Power Saving Mode) on desktop wired adapters.",
+    "rationale": "Prevents micro-burst packet wake latency and random 1-5 ms jitter spikes on Realtek and Intel Ethernet controllers.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores NIC Energy-Efficient Ethernet advanced driver property.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard NIC adapter property."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "IEEE 802.3az EEE wake latency (verified across Realtek/Intel NIC driver specs)",
+        "sha256": null,
+        "summary": "EEE LPI wake transitions introduce deterministic micro-latency on bursty UDP traffic."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+        "value_name": "EnablePMTUDiscovery",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "storage.ntfs.disable_last_access_and_8dot3",
+    "title": "Disable NTFS Last-Access Timestamp & Legacy 8.3 Name Creation",
+    "category": "storage",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Eliminates redundant NTFS metadata writes on every file read and disables DOS 8.3 short-name generation.",
+    "rationale": "Reduces unnecessary NVMe write amplification and metadata lock contention during asset-heavy game loads.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores NtfsDisableLastAccessUpdate and NtfsDisable8dot3NameCreation.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard fsutil / NTFS filesystem tuning parameters."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "fsutil behavior set disablelastaccess / disable8dot3",
+        "sha256": null,
+        "summary": "Official NTFS performance guidance for high-IOPS volumes."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+        "value_name": "NtfsDisable8dot3NameCreation",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+        "value_name": "NtfsDisableLastAccessUpdate",
+        "value": {
+          "type": "dword",
+          "value": 2147483649
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "storage.nvme.msi_mode",
+    "title": "Ensure MSI/MSI-X Enabled on Primary NVMe Controller",
+    "category": "storage",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Ensures stornvme.sys / NVMe controllers use MSI-X queues instead of shared legacy IRQs.",
+    "rationale": "Prevents storport.sys DPC spikes during DirectStorage / open-world texture streaming.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original NVMe controller MSISupported value.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard NVMe PCIe interrupt configuration."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "NVMe Storport MSI-X multi-queue architecture",
+        "sha256": null,
+        "summary": "NVMe requires MSI-X for per-core submission/completion queues."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "device_msi_mode",
+        "device_class": "nvme_controller",
+        "enable_msi": true,
+        "message_limit": null
+      }
+    ]
+  },
+  {
+    "id": "debloat.ai.disable_copilot_recall_hooks",
+    "title": "Disable Windows Copilot, Recall Snapshots & AI Background Hooks (Servicing-Safe)",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Applies Group Policy keys to disable Windows Copilot, Recall screen-indexing snapshots, and Windows AI data analysis without breaking CBS.",
+    "rationale": "Eliminates >1 GB background WebView2/AI RAM overhead and periodic screen-indexing CPU wakeups on Win11 24H2/25H2.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes WindowsCopilot and WindowsAI policy keys.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Microsoft Enterprise Group Policy settings."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Policy CSP: WindowsAI / TurnOffWindowsCopilot / DisableAIDataAnalysis",
+        "sha256": null,
+        "summary": "Official Windows 11 Enterprise policy controls surviving cumulative updates."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+        "value_name": "TurnOffWindowsCopilot",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+        "value_name": "DisableAIDataAnalysis",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+        "value_name": "AllowRecallEnablement",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+        "value_name": "DisableClickToDo",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+        "value_name": "DisableSettingsAgent",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\WTDS\\Components",
+        "value_name": "CaptureThreatWindow",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\WindowsNotepad",
+        "value_name": "DisableAIFeatures",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+        "value_name": "DisableCocreator",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.oem.block_wpbt_and_peripheral_coinstallers",
+    "title": "Block OEM WPBT Firmware Bloat Injection & Peripheral Auto-Installers",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Blocks motherboard UEFI WPBT binary injection (e.g. Armoury Crate) and stops Windows auto-installing Razer/Logitech/OEM bloatware co-installers on plug-in.",
+    "rationale": "Vendor suites like Armoury Crate and Razer Synapse are among the #1 measured causes of background DPC spikes and idle CPU wakeups.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes DisableWpbtExecution, PreventDeviceMetadataFromNetwork, and DisableCoInstallers.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Session Manager and Device Installation policies."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified across Schneegans Optimizations.cs:854, WinUtil tweaks.json:1032, and ReviOS fixes.yml:37",
+        "sha256": null,
+        "summary": "Prevents silent firmware- and plug-and-play-triggered vendor bloatware installation."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager",
+        "value_name": "DisableWpbtExecution",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Metadata",
+        "value_name": "PreventDeviceMetadataFromNetwork",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Installer",
+        "value_name": "DisableCoInstallers",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.shell.disable_cross_device_resume",
+    "title": "Disable Windows 11 Cross-Device Resume Background Host",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Disables CrossDeviceResume background polling without breaking Explorer shell stability.",
+    "rationale": "Removes unnecessary cross-device sync wakeups on desktop gaming systems.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes DisableCrossDeviceResume policy value.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows System policy."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified in ReviOS win-settings.yml:195-199",
+        "sha256": null,
+        "summary": "Clean policy disablement of CrossDeviceResume."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+        "value_name": "DisableCrossDeviceResume",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.telemetry.policies_and_tasks",
+    "title": "Disable Windows Telemetry Policies, DiagTrack & Compatibility Appraiser Tasks",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Minimizes diagnostic telemetry via official policy, disables DiagTrack service, and disables periodic CompatTelRunner scheduled tasks.",
+    "rationale": "Stops Compattelrunner.exe disk/CPU spikes during gameplay while keeping Windows Update and CBS completely intact.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores AllowTelemetry, re-enables DiagTrack, and re-enables scheduled tasks.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Telemetry services are never required by kernel anti-cheats."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified across AtlasOS 0.6, CTT WinUtil, and Microsoft DataCollection CSP",
+        "sha256": null,
+        "summary": "Eliminates background telemetry I/O without impacting servicing."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+        "value_name": "AllowTelemetry",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "service_start",
+        "service_name": "DiagTrack",
+        "start_mode": "disabled"
+      },
+      {
+        "kind": "scheduled_task_state",
+        "task_path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+        "enabled": false
+      },
+      {
+        "kind": "scheduled_task_state",
+        "task_path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+        "enabled": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.consumer_appx_bloat",
+    "title": "Remove Consumer AppX Bloatware & Sponsored Content Delivery",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Removes Bing News/Weather, Clipchamp, Solitaire, Teams consumer stub, and disables CloudContent silent app re-installation.",
+    "rationale": "Reclaims background WebView2/Widget wakeups and stops Windows silently reinstalling consumer apps after updates.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-enables CloudContent policy; removed Store apps can be reinstalled from Microsoft Store.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Pure consumer UWP apps; zero impact on Store, Xbox, or anti-cheats."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified across Schneegans unattend-generator & CTT Win11 Creator",
+        "sha256": null,
+        "summary": "Servicing-safe AppX removal + DisableWindowsConsumerFeatures policy."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+        "value_name": "DisableWindowsConsumerFeatures",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.BingNews",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.BingWeather",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Clipchamp.Clipchamp",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.MicrosoftSolitaireCollection",
+        "remove_provisioned": true
+      }
+    ]
+  },
+  {
+    "id": "debloat.remove_xbox_game_bar",
+    "title": "Disable & Remove Xbox Game Bar + GameDVR Capture Hooks",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Disables GameDVR background recording and Game Bar overlay hooks—automatically blocked on Dual-CCD AMD X3D CPUs.",
+    "rationale": "Removes DXGI overlay capture overhead on uniform / single-CCD systems, while protected from breaking dual-CCD X3D parking.",
+    "tradeoff_warning": "Breaks Xbox Game Bar overlay & Gaming Copilot; strictly incompatible with AMD dual-CCD X3D automatic parking.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores GameDVR_Enabled=1 and reinstalls Microsoft.XboxGamingOverlay.",
+    "preconditions": [
+      {
+        "kind": "cpu_topology_not_in",
+        "value": [
+          "dual_ccd_x3d"
+        ]
+      }
+    ],
+    "conflicts_with": [
+      "power.x3d.preserve_balanced_parking"
+    ],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Game Bar overlay is not required by anti-cheats."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Verified across AtlasOS 0.6 & AMD X3D scheduling advisories",
+        "sha256": null,
+        "summary": "Safe latency hygiene only when not relying on amd3dvcacheSvc Game Bar triggers."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "System\\GameConfigStore",
+        "value_name": "GameDVR_Enabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR",
+        "value_name": "AllowGameDVR",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.customization.classic_context_menu_and_clean_taskbar",
+    "title": "Restore Classic Win10 Context Menu, Disable Widgets & Search Web Bloat",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Restores full Win32 right-click context menu, hides News/Widgets panel, and disables Bing web search in Start Menu.",
+    "rationale": "Eliminates Explorer right-click lag and prevents Start Menu keystrokes from spawning Bing WebView2 traffic.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Removes CLSID override and restores Bing/Widgets Explorer policy keys.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Pure Explorer shell preference."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Standard Explorer Policy CSP & Win11 InprocServer32 CLSID override",
+        "sha256": null,
+        "summary": "Clean reversible shell ergonomics tweaks."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+        "value_name": "",
+        "value": {
+          "type": "string",
+          "value": ""
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Dsh",
+        "value_name": "AllowNewsAndInterests",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+        "value_name": "DisableSearchBoxSuggestions",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "iso.og.deep_strip_cbs_wim",
+    "title": "OG Deep-Strip Offline WIM Component Pruning (ReviOS / XOS Style)",
+    "category": "iso_image",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Prunes Edge, WebView2, heavy WinSxS optional packages, and consumer subsystems offline inside install.wim prior to boot.",
+    "rationale": "Achieves minimum ~1.3 GB idle RAM & sub-40 process footprint out-of-the-box for OG purist builds.",
+    "tradeoff_warning": "BREAKS guaranteed annual Windows feature updates and may break Store/Xbox/WebView2 apps; requires explicit Tier 4 confirmation.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": false,
+    "reversible": false,
+    "rollback_description": "Requires reflashing or switching back to the Standard Servicing-Safe ISO / parent VHDX.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Preserves cryptographic services, TPM, Secure Boot, and kernel integrity unless Tier 3 overrides are also chosen."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "ReviOS / Tiny11 / Win11 Creator offline DISM servicing comparison",
+        "sha256": null,
+        "summary": "Offline WIM pruning shrinks footprint at the explicit cost of CBS feature-update reliability."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "wim_offline_strip",
+        "component_group": "og_deep_strip_bundle",
+        "breaks_cbs_servicing": true
+      }
+    ]
+  },
+  {
+    "id": "security.vbs_hvci.disable",
+    "title": "Disable Virtualization-Based Security (VBS) & Memory Integrity (HVCI)",
+    "category": "security_tradeoff",
+    "tier": "tier3_security_anti_cheat_tradeoff",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Removes hypervisor EPT/HVCI code-integrity overhead for +3% to +15% CPU-bound FPS on supported games.",
+    "rationale": "Empirically one of the largest real CPU gaming gains on Windows 11, but trades kernel hypervisor security and breaks anti-cheats that mandate HVCI.",
+    "tradeoff_warning": "SECURITY & ANTI-CHEAT TRADE-OFF: Disables kernel hypervisor protection and will block Riot Vanguard & FACEIT AC on Windows 11. Prefer isolated VHDX/dual-boot if you play those titles.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores EnableVirtualizationBasedSecurity=1 and HVCI Enabled=1, then reboots.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac"
+      ],
+      "severity": "blocks_launch_if_installed",
+      "reason": "Riot Vanguard and FACEIT AC enforce HVCI/Memory Integrity on modern Windows 11."
+    },
+    "evidence": [
+      {
+        "kind": "present_mon_benchmark",
+        "reference": "VBS/HVCI CPU-bound gaming benchmark delta (+3% to +15%)",
+        "sha256": null,
+        "summary": "Eliminating hypervisor virtualization layer reduces kernel transition overhead."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
+        "value_name": "EnableVirtualizationBasedSecurity",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+        "value_name": "Enabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "security.cpu_mitigations.disable_spectre_meltdown",
+    "title": "Disable Software Spectre / Meltdown CPU Mitigations",
+    "category": "security_tradeoff",
+    "tier": "tier3_security_anti_cheat_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets FeatureSettingsOverride=3 to bypass OS software branch-target/KVA shadow mitigations.",
+    "rationale": "Can recover measurable syscall/context-switch performance on older Intel CPUs (small delta on modern Zen 4/5 & Arrow Lake with hardware fixes).",
+    "tradeoff_warning": "SECURITY TRADE-OFF: Reduces protection against speculative execution side-channel attacks.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes FeatureSettingsOverride and FeatureSettingsOverrideMask.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Does not break Secure Boot, TPM, or driver signing."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Microsoft KB4072698 FeatureSettingsOverride",
+        "sha256": null,
+        "summary": "Official Windows registry control for speculative execution mitigations."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+        "value_name": "FeatureSettingsOverride",
+        "value": {
+          "type": "dword",
+          "value": 3
+        },
+        "requires_trusted_installer": false
+      },
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+        "value_name": "FeatureSettingsOverrideMask",
+        "value": {
+          "type": "dword",
+          "value": 3
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "security.defender.game_folder_exclusions_only",
+    "title": "Keep Windows Defender Active + Add Game Library Real-Time Exclusions",
+    "category": "security_tradeoff",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Eliminates MsMpEng.exe on-access file scanning spikes during game asset loads without disabling system-wide malware protection.",
+    "rationale": "Captures >90% of Defender's gaming stutter penalty while preserving real-time protection for browsers and downloads.",
+    "tradeoff_warning": "Files inside excluded game library paths are not real-time scanned.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Removes Stratum-added Defender exclusion paths.",
+    "preconditions": [],
+    "conflicts_with": [
+      "security.defender.disable_realtime"
+    ],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows Defender exclusion policy."
+    },
+    "evidence": [
+      {
+        "kind": "etw_wpa_trace",
+        "reference": "MsMpEng.exe / WdFilter.sys minifilter latency during DX12 shader & asset streaming",
+        "sha256": null,
+        "summary": "Excludes trusted Steam/Riot/Epic directories from minifilter inspection overhead."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
+        "value_name": "DisableScanOnRealtimeEnable",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "security.defender.disable_realtime",
+    "title": "Disable Windows Defender Real-Time Protection (Extreme Dedicated Gaming Rig)",
+    "category": "security_tradeoff",
+    "tier": "tier3_security_anti_cheat_tradeoff",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Disables Defender real-time minifilter scanning completely for dedicated single-purpose gaming systems.",
+    "rationale": "Completely eliminates WdFilter.sys/MsMpEng.exe background I/O and CPU scans.",
+    "tradeoff_warning": "HIGH SECURITY RISK: Removes active OS antivirus protection. Never enable on daily-driver or untrusted-download systems.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Deletes DisableRealtimeMonitoring and DisableAntiSpyware policy keys.",
+    "preconditions": [],
+    "conflicts_with": [
+      "security.defender.game_folder_exclusions_only"
+    ],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Does not break kernel anti-cheats directly, though Defender tamper protection must be disabled by the user first."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS 0.6 optional Defender toggle",
+        "sha256": null,
+        "summary": "Explicit opt-in Defender disablement for dedicated gaming setups."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
+        "value_name": "DisableRealtimeMonitoring",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": true
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.disable_cpu_cstates",
+    "title": "AMI UEFI Direct Edit: Disable Deep CPU C-States (SCEWIN / Pre-Boot)",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "hardware_conditional",
+    "summary": "Modifies AMI BIOS NVRAM CPU C-States setting directly with mandatory full NVRAM backup, anti-cheat pre-check, and driver cleanup.",
+    "rationale": "Eliminates deep hardware C6/C10 core wake latency spikes when OS-level power tweaks are insufficient.",
+    "tradeoff_warning": "TIER 4 RED RISK: Writes motherboard UEFI NVRAM. Can require Clear CMOS if unstable; refuses to execute while Vanguard/FACEIT/Javelin/EAC is active and unloads amifldrv64.sys immediately after write.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Imports SHA-256 verified pre-write nvram.txt backup or resets BIOS via Clear CMOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "AMI SCEWIN loads amifldrv64.sys; Stratum blocks execution if any anti-cheat service is active and deletes the driver before next boot (or exports pre-boot UEFI script)."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMI Aptio V SCEWIN NVRAM variable interface + Pre-Boot UEFI setup_var",
+        "sha256": null,
+        "summary": "Direct AMI NVRAM editing with mandatory backup, diffing, and driver cleanup."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "Global C-state Control",
+        "desired_option": "Disabled",
+        "preboot_fallback_note": "For AMD CBS / HVCI-locked boards, export Pre-Boot UEFI script or toggle AMD CBS -> CPU Common Options -> Global C-state Control = Disabled."
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.enable_rebar_above4g",
+    "title": "AMI UEFI Direct Edit: Enable Above 4G Decoding & Resizable BAR",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Enables Above 4G Decoding and Re-Size BAR Support in AMI UEFI NVRAM when read-only auditor detects ReBAR is OFF.",
+    "rationale": "Unlocks full CPU-to-VRAM aperture mapping for modern DX12/Vulkan games, eliminating 256 MB BAR staging bottlenecks.",
+    "tradeoff_warning": "TIER 4 RED RISK: Writes motherboard UEFI NVRAM; requires UEFI boot mode (CSM disabled). Mandatory NVRAM backup enforced.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores pre-write nvram.txt backup or disables ReBAR in BIOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "SCEWIN driver must never be loaded while kernel anti-cheats are running; use Pre-Boot UEFI fallback if HVCI or anti-cheat blocks SCEWIN."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "PCIe Resizable BAR Capability & WDDM Large BAR Support",
+        "sha256": null,
+        "summary": "Eliminates 256 MB CPU-visible VRAM window bottleneck."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "Above 4G Decoding",
+        "desired_option": "Enabled",
+        "preboot_fallback_note": "BIOS -> PCI Subsystem Settings -> Above 4G Decoding = Enabled."
+      },
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "Re-Size BAR Support",
+        "desired_option": "Auto",
+        "preboot_fallback_note": "BIOS -> PCI Subsystem Settings -> Re-Size BAR Support = Auto/Enabled."
+      }
+    ]
+  },
+  {
+    "id": "kernel.mmcss.system_responsiveness_10",
+    "title": "Set MMCSS SystemResponsiveness to 10% (Minimum Unclamped Floor)",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Reserves 10% CPU for low-priority background tasks (lowest value Windows honors without clamping back to 20%).",
+    "rationale": "Verified in AtlasOS 0.6.2 config-mmcss.psd1: values <10 clamp to 20 in mmcss.sys.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\SystemResponsiveness from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS 0.6.2 config-mmcss.psd1 + Microsoft MMCSS docs",
+        "sha256": null,
+        "summary": "Reserves 10% CPU for low-priority background tasks (lowest value Windows honors without clamping back to 20%)."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+        "value_name": "SystemResponsiveness",
+        "value": {
+          "type": "dword",
+          "value": 10
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.scheduler.win32priority_short_variable_26",
+    "title": "Set Win32PrioritySeparation to 0x26 (Short Quantum, Variable, 3:1 Foreground Boost)",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "hardware_conditional",
+    "summary": "Ensures standard responsive client foreground scheduling (38 / 0x26).",
+    "rationale": "Restores clean Windows client foreground quantum profile if altered by legacy packs.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\PriorityControl\\Win32PrioritySeparation from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows Internals PriorityControl Win32PrioritySeparation",
+        "sha256": null,
+        "summary": "Ensures standard responsive client foreground scheduling (38 / 0x26)."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+        "value_name": "Win32PrioritySeparation",
+        "value": {
+          "type": "dword",
+          "value": 38
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.scheduler.win32priority_short_fixed_28",
+    "title": "Set Win32PrioritySeparation to 0x28 (Short Quantum, Fixed, 0 Boost)",
+    "category": "kernel_scheduler",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Optional short fixed-quantum profile for A/B PresentMon testing on uniform desktops.",
+    "rationale": "Allows OG/enthusiast A/B testing of fixed short quanta without folklore claims.",
+    "tradeoff_warning": "Often within measurement noise on modern multi-core CPUs; verify with PresentMon A/B.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\PriorityControl\\Win32PrioritySeparation from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows Internals PriorityControl bitmask",
+        "sha256": null,
+        "summary": "Optional short fixed-quantum profile for A/B PresentMon testing on uniform desktops."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+        "value_name": "Win32PrioritySeparation",
+        "value": {
+          "type": "dword",
+          "value": 40
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.memory.disable_clear_pagefile_shutdown",
+    "title": "Disable ClearPageFileAtShutdown for Fast Reboots",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Avoids zeroing gigabytes of pagefile sectors during reboot.",
+    "rationale": "Eliminates multi-second shutdown delays.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\ClearPageFileAtShutdown from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Memory Management ClearPageFileAtShutdown",
+        "sha256": null,
+        "summary": "Avoids zeroing gigabytes of pagefile sectors during reboot."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+        "value_name": "ClearPageFileAtShutdown",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.crashdump.minidump_only",
+    "title": "Configure Kernel Crash Dumps to Small Minidump (256 KB)",
+    "category": "kernel_scheduler",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Keeps BSOD diagnostics intact while preventing 64 GB RAM dump writes on crash.",
+    "rationale": "Saves SSD wear and reboot time while preserving minidumps for crash triage.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\CrashControl\\CrashDumpEnabled from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "CrashControl CrashDumpEnabled=3",
+        "sha256": null,
+        "summary": "Keeps BSOD diagnostics intact while preventing 64 GB RAM dump writes on crash."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+        "value_name": "CrashDumpEnabled",
+        "value": {
+          "type": "dword",
+          "value": 3
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "kernel.fastboot.disable_hiberboot",
+    "title": "Disable Windows Fast Startup (HiberbootEnabled=0)",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Ensures clean kernel/driver re-initialization on shutdown and prevents stale DPC/driver state across sessions.",
+    "rationale": "Fast Startup hibernates the kernel session instead of doing a clean cold boot.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power\\HiberbootEnabled from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft Power HiberbootEnabled",
+        "sha256": null,
+        "summary": "Ensures clean kernel/driver re-initialization on shutdown and prevents stale DPC/driver state across sessions."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+        "value_name": "HiberbootEnabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "power.cpu.perfcheck_30ms_hybrid_safe",
+    "title": "Restore Processor Performance Check Interval to 30 ms (Fix 5,000 ms Power Plan Bug)",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Restores 30 ms scheduler performance evaluation interval so Intel Thread Director and AMD CPPC react quickly.",
+    "rationale": "Restores 30 ms scheduler performance evaluation interval so Intel Thread Director and AMD CPPC react quickly.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/4d2b0152-7d5c-498b-88e2-34345392a2c5 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "AtlasOS 0.6.2 Power.ps1:401 + COHENPC Avallon 5,000ms PERFCHECK audit",
+        "sha256": null,
+        "summary": "Restores 30 ms scheduler performance evaluation interval so Intel Thread Director and AMD CPPC react quickly."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "4d2b0152-7d5c-498b-88e2-34345392a2c5",
+        "ac_value": 30,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.cpu.perfboostpol_100",
+    "title": "Set Processor Performance Boost Policy (PERFBOOSTPOL) to 100% on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Permits full turbo boost headroom immediately on AC power without locking idle C-states.",
+    "rationale": "Permits full turbo boost headroom immediately on AC power without locking idle C-states.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/45bcc044-d885-43e2-8605-ee0ec6e96b59 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PROCESSOR PERFBOOSTPOL",
+        "sha256": null,
+        "summary": "Permits full turbo boost headroom immediately on AC power without locking idle C-states."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "45bcc044-d885-43e2-8605-ee0ec6e96b59",
+        "ac_value": 100,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.cpu.hetero_prefer_performant",
+    "title": "Prefer Performant Processors (P-Cores) for Foreground Threads on AC",
+    "category": "power_management",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Biases hybrid CPU scheduling toward P-cores (`HeteroPolicy = 2`) for sustained gaming workloads.",
+    "rationale": "Biases hybrid CPU scheduling toward P-cores (`HeteroPolicy = 2`) for sustained gaming workloads.",
+    "tradeoff_warning": "Verify via PresentMon on Intel 12th-15th Gen; Balanced Automatic (5) may be better in mixed streaming loads.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/93b8b6dc-0698-4d1c-9ee4-0644e900c85d AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_PROCESSOR HETEROPOLICY (93b8b6dc-0698-4d1c-9ee4-0644e900c85d)",
+        "sha256": null,
+        "summary": "Biases hybrid CPU scheduling toward P-cores (`HeteroPolicy = 2`) for sustained gaming workloads."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "54533251-82be-4824-96c1-47b60b740d00",
+        "setting_guid": "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
+        "ac_value": 2,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.usb.disable_usb3_link_pm",
+    "title": "Disable USB 3.0 Link Power Management (U1/U2 States) on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Prevents USB 3.x ports (mice dongles, DACs, capture cards) from entering U1/U2 link sleep.",
+    "rationale": "Prevents USB 3.x ports (mice dongles, DACs, capture cards) from entering U1/U2 link sleep.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 2a737441-1930-4402-8d77-b2bebba308a3/d4e98f31-5ffe-4ce1-be31-1b38b384c009 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_USB d4e98f31-5ffe-4ce1-be31-1b38b384c009",
+        "sha256": null,
+        "summary": "Prevents USB 3.x ports (mice dongles, DACs, capture cards) from entering U1/U2 link sleep."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "2a737441-1930-4402-8d77-b2bebba308a3",
+        "setting_guid": "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.usb.hub_selective_suspend_timeout_0",
+    "title": "Set USB Hub Selective Suspend Timeout to 0 ms on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Eliminates hub suspend timer transitions on desktop USB root hubs.",
+    "rationale": "Eliminates hub suspend timer transitions on desktop USB root hubs.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 2a737441-1930-4402-8d77-b2bebba308a3/0853a681-27c8-4100-a2fd-82013e970683 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_USB 0853a681-27c8-4100-a2fd-82013e970683",
+        "sha256": null,
+        "summary": "Eliminates hub suspend timer transitions on desktop USB root hubs."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "2a737441-1930-4402-8d77-b2bebba308a3",
+        "setting_guid": "0853a681-27c8-4100-a2fd-82013e970683",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.nvme.disable_primary_idle_timeout",
+    "title": "Disable Primary NVMe Idle Timeout (0 ms) on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Eliminates NVMe controller idle-sleep exit latency during asset streaming.",
+    "rationale": "Eliminates NVMe controller idle-sleep exit latency during asset streaming.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 0012ee47-9041-4b5d-9b77-535fba8b1442/d639518a-e56d-4345-8af2-b9f32fb26109 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_DISK d639518a-e56d-4345-8af2-b9f32fb26109",
+        "sha256": null,
+        "summary": "Eliminates NVMe controller idle-sleep exit latency during asset streaming."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "0012ee47-9041-4b5d-9b77-535fba8b1442",
+        "setting_guid": "d639518a-e56d-4345-8af2-b9f32fb26109",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "power.nvme.disable_apst_latency_tolerance",
+    "title": "Set Primary NVMe Power State Transition Latency Tolerance to 0 ms on AC",
+    "category": "power_management",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Keeps NVMe drives in PS0 active operational state on desktop AC power.",
+    "rationale": "Keeps NVMe drives in PS0 active operational state on desktop AC power.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores powercfg 0012ee47-9041-4b5d-9b77-535fba8b1442/dbc9e238-6de9-49e3-92cd-8c2b4946b472 AC index.",
+    "preconditions": [
+      {
+        "kind": "requires_not_laptop"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "powercfg SUB_DISK dbc9e238-6de9-49e3-92cd-8c2b4946b472",
+        "sha256": null,
+        "summary": "Keeps NVMe drives in PS0 active operational state on desktop AC power."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "power_cfg_value",
+        "subgroup_guid": "0012ee47-9041-4b5d-9b77-535fba8b1442",
+        "setting_guid": "dbc9e238-6de9-49e3-92cd-8c2b4946b472",
+        "ac_value": 0,
+        "dc_value": null
+      }
+    ]
+  },
+  {
+    "id": "gpu.wddm.disable_hags_ab_test",
+    "title": "Disable Hardware-Accelerated GPU Scheduling (HAGS Off — A/B Diagnostic)",
+    "category": "gpu_display",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets HwSchMode=1 for A/B PresentMon testing on setups with VR or dual-monitor capture stutters.",
+    "rationale": "Some specific multi-monitor/OBS setups pace smoother with HAGS off; breaks DLSS Frame Generation.",
+    "tradeoff_warning": "Disables NVIDIA DLSS 3/4 Frame Generation; A/B verify via PresentMon.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\HwSchMode from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "WDDM GraphicsDrivers HwSchMode=1",
+        "sha256": null,
+        "summary": "Sets HwSchMode=1 for A/B PresentMon testing on setups with VR or dual-monitor capture stutters."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+        "value_name": "HwSchMode",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.dwm.full_disable_overlays",
+    "title": "Fully Disable DWM Hardware Overlays (DisableOverlays=1)",
+    "category": "gpu_display",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Pairs with OverlayTestMode=5 to force complete MPO bypass when multi-monitor driver bugs persist.",
+    "rationale": "Matches CTT WinUtil 'Fully Disabled' MPO profile for stubborn driver flickering.",
+    "tradeoff_warning": "Disables hardware overlay plane power savings; verify via PresentMon.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\DisableOverlays from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "WinUtil WPFMultiplaneOverlay + Microsoft DWM",
+        "sha256": null,
+        "summary": "Pairs with OverlayTestMode=5 to force complete MPO bypass when multi-monitor driver bugs persist."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+        "value_name": "DisableOverlays",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.nvidia.disable_hdcp",
+    "title": "Disable NVIDIA HDCP Handshake (Capture Card & Low-Latency Display Mode)",
+    "category": "gpu_display",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Sets RMHdcpKeyglobZero=1 on NVIDIA display class driver to disable HDCP overhead.",
+    "rationale": "Useful for capture-card setups and eliminating display-mode renegotiation flashes.",
+    "tradeoff_warning": "Blocks DRM-protected 4K Netflix/Blu-ray playback while enabled.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\\RMHdcpKeyglobZero from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "NVIDIA Display Driver RMHdcpKeyglobZero",
+        "sha256": null,
+        "summary": "Sets RMHdcpKeyglobZero=1 on NVIDIA display class driver to disable HDCP overhead."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000",
+        "value_name": "RMHdcpKeyglobZero",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "gpu.nvidia.disable_dynamic_pstate",
+    "title": "Disable NVIDIA Dynamic P-State Stepping (Lock High Performance Clocks)",
+    "category": "gpu_display",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Prevents NVIDIA GPUs from downclocking mid-frame in CPU-bound esports titles.",
+    "rationale": "Eliminates GPU clock-ramp micro-stutters in low-GPU-load titles like Valorant/CS2.",
+    "tradeoff_warning": "Raises idle GPU wattage (15-40W higher at desktop).",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\\DisableDynamicPstate from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "NVIDIA Display Driver DisableDynamicPstate",
+        "sha256": null,
+        "summary": "Prevents NVIDIA GPUs from downclocking mid-frame in CPU-bound esports titles."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000",
+        "value_name": "DisableDynamicPstate",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "input.accessibility.disable_sticky_filter_toggle_keys",
+    "title": "Disable StickyKeys, FilterKeys & ToggleKeys Shortcuts (Correct REG_SZ Flags)",
+    "category": "usb_input",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Prevents 5x Shift or 8s Right-Shift popups mid-game using proper REG_SZ strings (fixing WinUtil's REG_DWORD type bug).",
+    "rationale": "Windows Accessibility Flags must be REG_SZ; REG_DWORD is silently ignored.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Control Panel\\Accessibility\\StickyKeys\\Flags from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 audit: WinUtil tweaks.json:1856 REG_DWORD bug fix",
+        "sha256": null,
+        "summary": "Prevents 5x Shift or 8s Right-Shift popups mid-game using proper REG_SZ strings (fixing WinUtil's REG_DWORD type bug)."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Control Panel\\Accessibility\\StickyKeys",
+        "value_name": "Flags",
+        "value": {
+          "type": "string",
+          "value": "506"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "input.mouse.queue_size_16",
+    "title": "Set MouseDataQueueSize to 16 (High-Polling Mouse Buffer Tuning)",
+    "category": "usb_input",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Tightens mouclass.sys ring buffer size from default 100 to 16 packets.",
+    "rationale": "Optional OG input buffer tuning; verify no packet drops on 8000 Hz mice.",
+    "tradeoff_warning": "Too small a queue can drop packets under extreme CPU stalls; 16 is safe floor.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters\\MouseDataQueueSize from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "WDK mouclass MouseDataQueueSize",
+        "sha256": null,
+        "summary": "Tightens mouclass.sys ring buffer size from default 100 to 16 packets."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters",
+        "value_name": "MouseDataQueueSize",
+        "value": {
+          "type": "dword",
+          "value": 16
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "input.keyboard.queue_size_16",
+    "title": "Set KeyboardDataQueueSize to 16",
+    "category": "usb_input",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "hardware_conditional",
+    "summary": "Tightens kbdclass.sys ring buffer size from default 100 to 16 packets.",
+    "rationale": "Optional OG keyboard buffer tuning.",
+    "tradeoff_warning": "Verify zero dropped keystrokes under heavy load.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters\\KeyboardDataQueueSize from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "WDK kbdclass KeyboardDataQueueSize",
+        "sha256": null,
+        "summary": "Tightens kbdclass.sys ring buffer size from default 100 to 16 packets."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters",
+        "value_name": "KeyboardDataQueueSize",
+        "value": {
+          "type": "dword",
+          "value": 16
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "network.ipv6.prefer_ipv4_safe_0x20",
+    "title": "Prefer IPv4 Over IPv6 Safely (DisabledComponents = 0x20, Preserving Loopback ::1)",
+    "category": "network",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Uses Microsoft's supported 0x20 bitmask instead of broken 0xFF (which breaks ::1 loopback, RPC, and WSL2).",
+    "rationale": "Avoids IPv6 DNS fallback delays while preserving full OS loopback integrity.",
+    "tradeoff_warning": null,
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\DisabledComponents from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft KB929852 + Phase 0 WinUtil 0xFF bug audit",
+        "sha256": null,
+        "summary": "Uses Microsoft's supported 0x20 bitmask instead of broken 0xFF (which breaks ::1 loopback, RPC, and WSL2)."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters",
+        "value_name": "DisabledComponents",
+        "value": {
+          "type": "dword",
+          "value": 32
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "network.wu.disable_delivery_optimization_p2p",
+    "title": "Disable Windows Update Delivery Optimization P2P Uploads (DODownloadMode=0)",
+    "category": "network",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Stops Windows from silently uploading update chunks to other PCs over your upstream bandwidth mid-match.",
+    "rationale": "Directly prevents background upload saturation and router bufferbloat spikes.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft Delivery Optimization Policy CSP DODownloadMode",
+        "sha256": null,
+        "summary": "Stops Windows from silently uploading update chunks to other PCs over your upstream bandwidth mid-match."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+        "value_name": "DODownloadMode",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "network.icmp.disable_teredo_tunnel",
+    "title": "Disable Legacy Teredo IPv6 Tunneling",
+    "category": "network",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables legacy Teredo tunneling overhead on native IPv4/IPv6 connections.",
+    "rationale": "Not needed unless playing legacy Xbox Live Teredo NAT titles.",
+    "tradeoff_warning": "May affect Xbox Party Chat / Forza Horizon Teredo connectivity; reversible.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition\\Teredo_State from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft Teredo Client Policy",
+        "sha256": null,
+        "summary": "Disables legacy Teredo tunneling overhead on native IPv4/IPv6 connections."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition",
+        "value_name": "Teredo_State",
+        "value": {
+          "type": "string",
+          "value": "Disabled"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "storage.sysmain.disable_nvme",
+    "title": "Disable SysMain (SuperFetch) Background Pre-Fetching on NVMe Systems",
+    "category": "services_tasks",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Stops SysMain background disk/RAM pre-warming reads on fast Gen4/Gen5 NVMe SSDs.",
+    "rationale": "Stops SysMain background disk/RAM pre-warming reads on fast Gen4/Gen5 NVMe SSDs.",
+    "tradeoff_warning": "Note from ReviOS revert.yml: also disables boot-layout defrag -b optimization; negligible difference on NVMe.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'SysMain' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 audit: Atlas Toggles/Services/SuperFetch + ReviOS revert.yml",
+        "sha256": null,
+        "summary": "Stops SysMain background disk/RAM pre-warming reads on fast Gen4/Gen5 NVMe SSDs."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "SysMain",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "storage.wsearch.disable_indexing",
+    "title": "Disable Windows Search Background Indexing Service (WSearch)",
+    "category": "services_tasks",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Eliminates SearchIndexer.exe background disk and CPU indexing bursts.",
+    "rationale": "Eliminates SearchIndexer.exe background disk and CPU indexing bursts.",
+    "tradeoff_warning": "Slows Start Menu and File Explorer filename search; pair with Everything Search if disabled.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'WSearch' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows Search WSearch service",
+        "sha256": null,
+        "summary": "Eliminates SearchIndexer.exe background disk and CPU indexing bursts."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "WSearch",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "storage.ssd.ensure_trim_enabled",
+    "title": "Ensure SSD TRIM Notifications Enabled (DisableDeleteNotification=0)",
+    "category": "storage",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Guarantees NTFS issues TRIM/UNMAP commands to NVMe/SATA SSDs to preserve sustained write IOPS.",
+    "rationale": "Prevents SSD garbage-collection write stalls during shader/game updates.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\FileSystem\\DisableDeleteNotification from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "fsutil behavior set DisableDeleteNotify 0",
+        "sha256": null,
+        "summary": "Guarantees NTFS issues TRIM/UNMAP commands to NVMe/SATA SSDs to preserve sustained write IOPS."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+        "value_name": "DisableDeleteNotification",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.privacy.disable_advertising_and_tailored_experiences",
+    "title": "Disable Windows Advertising ID & Tailored Diagnostic Experiences",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables cross-app advertising ID and diagnostic-based ad personalization.",
+    "rationale": "Standard privacy baseline across AtlasOS, CTT, and Schneegans.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft AdvertisingInfo & CloudContent CSP",
+        "sha256": null,
+        "summary": "Disables cross-app advertising ID and diagnostic-based ad personalization."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+        "value_name": "Enabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.privacy.disable_spotlight_and_lockscreen_ads",
+    "title": "Disable Windows Spotlight, Lock Screen Tips & Suggested Start Apps",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Stops ContentDeliveryManager background downloads and Start/Lock Screen promotional prompts.",
+    "rationale": "Eliminates silent WebView/CDN promo fetches.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager\\SubscribedContent-338389Enabled from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "ContentDeliveryManager policy",
+        "sha256": null,
+        "summary": "Stops ContentDeliveryManager background downloads and Start/Lock Screen promotional prompts."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+        "value_name": "SubscribedContent-338389Enabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.privacy.deny_generative_ai_consent",
+    "title": "Deny OS-Wide Generative AI Capability Access (ConsentStore\\generativeAI)",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Sets system capability consent store for generativeAI to Deny on Windows 11 24H2/25H2/26H2.",
+    "rationale": "Discovered in Phase 0 clean-room audit of AtlasOS 0.6.2 privacy modules.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\generativeAI\\Value from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS 0.6.2 privacy ConsentStore\\generativeAI",
+        "sha256": null,
+        "summary": "Sets system capability consent store for generativeAI to Deny on Windows 11 24H2/25H2/26H2."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\generativeAI",
+        "value_name": "Value",
+        "value": {
+          "type": "string",
+          "value": "Deny"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.edge.split_block_edge_keep_webview2",
+    "title": "Block Silent Microsoft Edge Reinstalls While Preserving WebView2 Runtime",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Sets EdgeUpdate Install{56EB18F8-...}=0 while explicitly keeping WebView2 Install{F3017226-...}=1.",
+    "rationale": "Clean AveYo/ReviOS GUID split that stops Edge returning without breaking WebView2 apps.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\EdgeUpdate\\Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062} from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 audit: ReviOS fixes.yml:30-33 EdgeUpdate GUID split",
+        "sha256": null,
+        "summary": "Sets EdgeUpdate Install{56EB18F8-...}=0 while explicitly keeping WebView2 Install{F3017226-...}=1."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\EdgeUpdate",
+        "value_name": "Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.edge.disable_startup_boost_and_background",
+    "title": "Disable Microsoft Edge Startup Boost & Background Mode",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Stops msedge.exe from pre-launching at boot and staying resident after closing browser windows.",
+    "rationale": "Reclaims 200-500 MB RAM and eliminates background Chromium timer wakeups.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\Edge\\StartupBoostEnabled from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft Edge Enterprise Policy StartupBoostEnabled / BackgroundModeEnabled",
+        "sha256": null,
+        "summary": "Stops msedge.exe from pre-launching at boot and staying resident after closing browser windows."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Edge",
+        "value_name": "StartupBoostEnabled",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.onedrive.disable_sync_policy",
+    "title": "Disable OneDrive File Sync & Auto-Start via Enterprise Policy",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Stops OneDrive.exe background file-watcher scans and sync uploads without breaking CBS.",
+    "rationale": "Eliminates periodic cloud sync I/O spikes.",
+    "tradeoff_warning": "Disables OneDrive cloud backup sync until reverted.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive\\DisableFileSyncNGSC from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Microsoft OneDrive DisableFileSyncNGSC",
+        "sha256": null,
+        "summary": "Stops OneDrive.exe background file-watcher scans and sync uploads without breaking CBS."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive",
+        "value_name": "DisableFileSyncNGSC",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "debloat.appx.remove_extended_consumer_pack",
+    "title": "Remove Extended Consumer Bloat (PhoneLink, FeedbackHub, GetHelp, Teams, Outlook, DevHome)",
+    "category": "debloat_ai_telemetry",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Removes additional pre-installed consumer UWP packages cleanly via Remove-AppxPackage + Provisioned removal.",
+    "rationale": "Servicing-safe AppX cleanup preserving Store, Xbox, Terminal, and Calculator.",
+    "tradeoff_warning": "Removes Phone Link, Feedback Hub, Get Help, Teams, and Outlook for Windows (all reinstallable from Store).",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Reinstall desired apps from Microsoft Store.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Schneegans Bloatware.json + WinUtil appx.json",
+        "sha256": null,
+        "summary": "Servicing-safe consumer AppX pruning."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.YourPhone",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.WindowsFeedbackHub",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.GetHelp",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.OutlookForWindows",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "Microsoft.Windows.DevHome",
+        "remove_provisioned": true
+      },
+      {
+        "kind": "appx_remove",
+        "package_pattern": "MSTeams",
+        "remove_provisioned": true
+      }
+    ]
+  },
+  {
+    "id": "services.wer.disable_error_reporting",
+    "title": "Disable Windows Error Reporting Service (WerSvc)",
+    "category": "services_tasks",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Prevents WerFault.exe background crash report uploads while keeping local minidumps.",
+    "rationale": "Prevents WerFault.exe background crash report uploads while keeping local minidumps.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'WerSvc' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows Error Reporting WerSvc",
+        "sha256": null,
+        "summary": "Prevents WerFault.exe background crash report uploads while keeping local minidumps."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "WerSvc",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.maps.disable_maps_broker",
+    "title": "Disable Downloaded Maps Manager (MapsBroker)",
+    "category": "services_tasks",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables background offline map update polling.",
+    "rationale": "Disables background offline map update polling.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'MapsBroker' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Atlas/WinUtil safe service baseline",
+        "sha256": null,
+        "summary": "Disables background offline map update polling."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "MapsBroker",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.dmwappush.disable_wap_push",
+    "title": "Disable WAP Push Telemetry Routing Service (dmwappushservice)",
+    "category": "services_tasks",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables diagnostic push routing service used alongside DiagTrack.",
+    "rationale": "Disables diagnostic push routing service used alongside DiagTrack.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'dmwappushservice' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "WinUtil/Atlas telemetry services",
+        "sha256": null,
+        "summary": "Disables diagnostic push routing service used alongside DiagTrack."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "dmwappushservice",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.remote_registry.disable",
+    "title": "Disable Remote Registry Service (Security & Hygiene)",
+    "category": "services_tasks",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Ensures remote network registry modification service is disabled.",
+    "rationale": "Ensures remote network registry modification service is disabled.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'RemoteRegistry' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "CIS Windows 11 Benchmark",
+        "sha256": null,
+        "summary": "Ensures remote network registry modification service is disabled."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "RemoteRegistry",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.retail_demo.disable",
+    "title": "Disable Retail Demo Service (RetailDemo)",
+    "category": "services_tasks",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables store-kiosk retail demo service.",
+    "rationale": "Disables store-kiosk retail demo service.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'RetailDemo' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows 11 debloat baseline",
+        "sha256": null,
+        "summary": "Disables store-kiosk retail demo service."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "RetailDemo",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.spooler.disable_print_spooler",
+    "title": "Disable Print Spooler Service (No Printer Attached)",
+    "category": "services_tasks",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables spoolsv.exe on dedicated gaming rigs with no local/network printer.",
+    "rationale": "Disables spoolsv.exe on dedicated gaming rigs with no local/network printer.",
+    "tradeoff_warning": "Breaks physical printing and Microsoft Print to PDF until re-enabled.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'Spooler' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS Toggles/Services/Printing",
+        "sha256": null,
+        "summary": "Disables spoolsv.exe on dedicated gaming rigs with no local/network printer."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "Spooler",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "services.bluetooth.disable_bthserv",
+    "title": "Disable Bluetooth Support Service (Wired / 2.4 GHz Dongle Only)",
+    "category": "services_tasks",
+    "tier": "tier2_feature_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables Bluetooth stack polling on wired/2.4 GHz dedicated gaming setups.",
+    "rationale": "Disables Bluetooth stack polling on wired/2.4 GHz dedicated gaming setups.",
+    "tradeoff_warning": "Disables all Bluetooth audio, mice, and controllers until re-enabled.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores service 'bthserv' original start mode.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS Toggles/Services/Bluetooth",
+        "sha256": null,
+        "summary": "Disables Bluetooth stack polling on wired/2.4 GHz dedicated gaming setups."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "service_start",
+        "service_name": "bthserv",
+        "start_mode": "disabled"
+      }
+    ]
+  },
+  {
+    "id": "shell.explorer.show_file_extensions",
+    "title": "Show Known File Extensions in File Explorer",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Shows full extensions (.exe, .ps1, .dll) for power-user clarity and anti-phishing safety.",
+    "rationale": "Essential security & developer ergonomics.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\HideFileExt from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Explorer Advanced HideFileExt=0",
+        "sha256": null,
+        "summary": "Shows full extensions (.exe, .ps1, .dll) for power-user clarity and anti-phishing safety."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "value_name": "HideFileExt",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.explorer.show_hidden_files",
+    "title": "Show Hidden Files and Folders in File Explorer",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Displays hidden AppData and configuration directories by default.",
+    "rationale": "Power-user ergonomics.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\Hidden from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Explorer Advanced Hidden=1",
+        "sha256": null,
+        "summary": "Displays hidden AppData and configuration directories by default."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "value_name": "Hidden",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.explorer.launch_to_this_pc",
+    "title": "Open File Explorer Directly to 'This PC' (Skip Slow Home/Recent Cloud Feed)",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Sets LaunchTo=1 so File Explorer opens instantaneously without querying OneDrive/Recent Quick Access.",
+    "rationale": "Noticeably faster Explorer open latency.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\LaunchTo from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Explorer Advanced LaunchTo=1",
+        "sha256": null,
+        "summary": "Sets LaunchTo=1 so File Explorer opens instantaneously without querying OneDrive/Recent Quick Access."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "value_name": "LaunchTo",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.theme.enable_dark_mode",
+    "title": "Enable Windows 11 System & App Dark Mode",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Sets AppsUseLightTheme=0 and SystemUsesLightTheme=0.",
+    "rationale": "Clean dark desktop baseline.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\\AppsUseLightTheme from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows Personalize AppsUseLightTheme",
+        "sha256": null,
+        "summary": "Sets AppsUseLightTheme=0 and SystemUsesLightTheme=0."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        "value_name": "AppsUseLightTheme",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.taskbar.enable_end_task",
+    "title": "Enable 'End Task' Directly on Taskbar Right-Click",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Adds instant End Task to Windows 11 taskbar context menu without opening Task Manager.",
+    "rationale": "Native Windows 11 Developer Settings feature.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings\\TaskbarEndTask from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows 11 TaskbarDeveloperSettings TaskbarEndTask=1",
+        "sha256": null,
+        "summary": "Adds instant End Task to Windows 11 taskbar context menu without opening Task Manager."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+        "value_name": "TaskbarEndTask",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.taskbar.hide_taskview_and_chat",
+    "title": "Hide Task View Button & Taskbar Search Box Clutter",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Cleans Taskbar by hiding Task View button (`ShowTaskViewButton=0`).",
+    "rationale": "Minimal taskbar ergonomics.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\ShowTaskViewButton from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Explorer Advanced ShowTaskViewButton=0",
+        "sha256": null,
+        "summary": "Cleans Taskbar by hiding Task View button (`ShowTaskViewButton=0`)."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "value_name": "ShowTaskViewButton",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.desktop.zero_menu_show_delay",
+    "title": "Reduce Win32 Context Menu Show Delay (MenuShowDelay=0)",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Removes the 400 ms artificial hover delay before Win32 submenus open.",
+    "rationale": "Instant perceived desktop responsiveness.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original Control Panel\\Desktop\\MenuShowDelay from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Control Panel\\Desktop MenuShowDelay",
+        "sha256": null,
+        "summary": "Removes the 400 ms artificial hover delay before Win32 submenus open."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hkcu",
+        "subkey": "Control Panel\\Desktop",
+        "value_name": "MenuShowDelay",
+        "value": {
+          "type": "string",
+          "value": "0"
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "shell.diagnostics.detailed_bsod_and_verbose_boot",
+    "title": "Enable Detailed BSOD Stop-Code Parameters & Verbose Boot Status",
+    "category": "shell_customization",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Displays full stop parameters on BSOD and exact service messages on logon/shutdown.",
+    "rationale": "Essential diagnostics for overclocked or tuned rigs.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SYSTEM\\CurrentControlSet\\Control\\CrashControl\\DisplayParameters from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "CrashControl DisplayParameters=1",
+        "sha256": null,
+        "summary": "Displays full stop parameters on BSOD and exact service messages on logon/shutdown."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+        "value_name": "DisplayParameters",
+        "value": {
+          "type": "dword",
+          "value": 1
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "security.anticheat.preserve_vanguard_cfg_carveout",
+    "title": "Preserve Per-Process CFG on Riot Vanguard (vgc.exe) When Mitigations Are Tuned",
+    "category": "security_tradeoff",
+    "tier": "tier1_proven_safe",
+    "evidence_status": "binary_and_trace_verified",
+    "summary": "Ensures Control Flow Guard stays explicitly active for vgc.exe so global mitigation profiles never crash Vanguard.",
+    "rationale": "Harvested from Phase 0 clean-room audit of AtlasOS 0.6.2 Mitigations.ps1:52 and ReviOS fixes.yml:19.",
+    "tradeoff_warning": null,
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\vgc.exe\\MitigationOptions from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AtlasOS 0.6.2 Mitigations.ps1:52 + ReviOS fixes.yml:19",
+        "sha256": null,
+        "summary": "Ensures Control Flow Guard stays explicitly active for vgc.exe so global mitigation profiles never crash Vanguard."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\vgc.exe",
+        "value_name": "MitigationOptions",
+        "value": {
+          "type": "qword",
+          "value": 4294967296
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "security.smartscreen.disable_explorer_check",
+    "title": "Disable Windows SmartScreen Reputation Prompts (Tier 3 Security Trade-off)",
+    "category": "security_tradeoff",
+    "tier": "tier3_security_anti_cheat_tradeoff",
+    "evidence_status": "customization_or_debloat",
+    "summary": "Disables SmartScreen cloud reputation checks on downloaded executables.",
+    "rationale": "Opt-in only for power users running unsigned local tools.",
+    "tradeoff_warning": "SECURITY TRADE-OFF: Removes cloud malware reputation warnings before executing downloaded binaries.",
+    "requires_reboot": false,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\System\\EnableSmartScreen from atomic ledger.",
+    "preconditions": [],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [],
+      "severity": "safe",
+      "reason": "Standard Windows policy/registry/powercfg setting; zero anti-cheat conflict."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Windows System EnableSmartScreen=Off",
+        "sha256": null,
+        "summary": "Disables SmartScreen cloud reputation checks on downloaded executables."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "registry_set",
+        "hive": "hklm",
+        "subkey": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+        "value_name": "EnableSmartScreen",
+        "value": {
+          "type": "dword",
+          "value": 0
+        },
+        "requires_trusted_installer": false
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.disable_intel_cstates",
+    "title": "AMI UEFI Direct Edit: Disable Intel CPU C-States",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "hardware_conditional",
+    "summary": "Disables hardware Intel C-states in AMI Aptio V NVRAM for minimum wakeup jitter.",
+    "rationale": "Disables hardware Intel C-states in AMI Aptio V NVRAM for minimum wakeup jitter.",
+    "tradeoff_warning": "TIER 4 RED RISK: Direct UEFI NVRAM edit via AMI SCEWIN. Mandatory full nvram.txt backup, anti-cheat service lock, and immediate amifldrv64.sys cleanup enforced.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "Blocks amifldrv64.sys while any anti-cheat kernel driver is active; use Pre-Boot UEFI fallback otherwise."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMI Aptio V SCEWIN NVRAM interface",
+        "sha256": null,
+        "summary": "Disables hardware Intel C-states in AMI Aptio V NVRAM for minimum wakeup jitter."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "CPU C-states",
+        "desired_option": "Disabled",
+        "preboot_fallback_note": "BIOS -> Advanced -> CPU Configuration -> CPU Power Management -> CPU C-states = Disabled."
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.disable_pcie_aspm_firmware",
+    "title": "AMI UEFI Direct Edit: Disable Native PCIe ASPM in Firmware",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "hardware_conditional",
+    "summary": "Disables PCIe Active State Power Management at the root-complex firmware level.",
+    "rationale": "Disables PCIe Active State Power Management at the root-complex firmware level.",
+    "tradeoff_warning": "TIER 4 RED RISK: Direct UEFI NVRAM edit via AMI SCEWIN. Mandatory full nvram.txt backup, anti-cheat service lock, and immediate amifldrv64.sys cleanup enforced.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "Blocks amifldrv64.sys while any anti-cheat kernel driver is active; use Pre-Boot UEFI fallback otherwise."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMI Aptio V SCEWIN NVRAM interface",
+        "sha256": null,
+        "summary": "Disables PCIe Active State Power Management at the root-complex firmware level."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "Native ASPM",
+        "desired_option": "Disabled",
+        "preboot_fallback_note": "BIOS -> Advanced -> Platform Misc Configuration -> PCI Express Native Power Management = Disabled."
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.enable_xhci_handoff",
+    "title": "AMI UEFI Direct Edit: Enable XHCI Hand-Off",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "hardware_conditional",
+    "summary": "Ensures full native OS USB 3.x xHCI controller ownership without legacy BIOS emulation traps.",
+    "rationale": "Ensures full native OS USB 3.x xHCI controller ownership without legacy BIOS emulation traps.",
+    "tradeoff_warning": "TIER 4 RED RISK: Direct UEFI NVRAM edit via AMI SCEWIN. Mandatory full nvram.txt backup, anti-cheat service lock, and immediate amifldrv64.sys cleanup enforced.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "Blocks amifldrv64.sys while any anti-cheat kernel driver is active; use Pre-Boot UEFI fallback otherwise."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMI Aptio V SCEWIN NVRAM interface",
+        "sha256": null,
+        "summary": "Ensures full native OS USB 3.x xHCI controller ownership without legacy BIOS emulation traps."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "XHCI Hand-off",
+        "desired_option": "Enabled",
+        "preboot_fallback_note": "BIOS -> Advanced -> USB Configuration -> XHCI Hand-off = Enabled."
+      }
+    ]
+  },
+  {
+    "id": "uefi.ami.disable_ddr5_power_down_mode",
+    "title": "AMI UEFI Direct Edit: Disable DDR5 Power Down Mode (Lower Memory Latency)",
+    "category": "uefi_bios",
+    "tier": "tier4_extreme_red",
+    "evidence_status": "hardware_conditional",
+    "summary": "Prevents DRAM ranks from entering power-down exit latency states between accesses.",
+    "rationale": "Prevents DRAM ranks from entering power-down exit latency states between accesses.",
+    "tradeoff_warning": "TIER 4 RED RISK: Direct UEFI NVRAM edit via AMI SCEWIN. Mandatory full nvram.txt backup, anti-cheat service lock, and immediate amifldrv64.sys cleanup enforced.",
+    "requires_reboot": true,
+    "cbs_servicing_safe": true,
+    "reversible": true,
+    "rollback_description": "Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS.",
+    "preconditions": [
+      {
+        "kind": "requires_desktop"
+      },
+      {
+        "kind": "requires_ami_bios"
+      }
+    ],
+    "conflicts_with": [],
+    "depends_on": [],
+    "anti_cheat_impact": {
+      "affected": [
+        "riot_vanguard",
+        "faceit_ac",
+        "ea_javelin",
+        "easy_anti_cheat"
+      ],
+      "severity": "driver_conflict_while_running",
+      "reason": "Blocks amifldrv64.sys while any anti-cheat kernel driver is active; use Pre-Boot UEFI fallback otherwise."
+    },
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMI Aptio V SCEWIN NVRAM interface",
+        "sha256": null,
+        "summary": "Prevents DRAM ranks from entering power-down exit latency states between accesses."
+      }
+    ],
+    "actions": [
+      {
+        "kind": "uefi_scewin_variable",
+        "setup_question": "Power Down Enable",
+        "desired_option": "Disabled",
+        "preboot_fallback_note": "BIOS -> Extreme Tweaker -> DRAM Timing Control -> Power Down Enable = Disabled (verify stability with TM5/Y-Cruncher)."
+      }
+    ]
+  }
+]

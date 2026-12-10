@@ -1,0 +1,14 @@
+[package]
+name = "stratum-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+stratum-types = { path = "../stratum-types" }
+serde.workspace = true
+toml = { version = "0.9", default-features = false, features = ["std", "parse", "serde"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

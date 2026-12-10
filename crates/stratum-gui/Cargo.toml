@@ -19,6 +19,7 @@ stratum-gpu = { path = "../stratum-gpu" }
 stratum-iso = { path = "../stratum-iso" }
 stratum-session = { path = "../stratum-session" }
 stratum-executor = { path = "../stratum-executor" }
+stratum-theme = { path = "../stratum-theme" }
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
 serde_json.workspace = true
 

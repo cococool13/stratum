@@ -11,6 +11,7 @@ members = [
     "crates/stratum-iso",
     "crates/stratum-session",
     "crates/stratum-executor",
+    "crates/stratum-theme",
     "crates/stratum-cli",
     "crates/stratum-gui",
 ]

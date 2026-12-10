@@ -1,0 +1,36 @@
+{
+  "name": "stratum-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "contrast": "node scripts/contrast.mjs",
+    "sync-data": "cp ../docs/catalog-export.json ../docs/myths-export.json src/data/"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@number-flow/react": "^0.6.2",
+    "@paper-design/shaders-react": "^0.0.84",
+    "@phosphor-icons/react": "^2.1.10",
+    "cmdk": "^1.1.1",
+    "motion": "^15.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "sonner": "^2.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

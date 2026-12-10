@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en" data-dir="oxide-haze">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratum directions board</title>
+<style>
+:root{
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --spring: cubic-bezier(.3,1.4,.5,1);
+  --bg:#232836; --surface:#292E3C; --elevated:#3A404E; --hairline:#4E5461; --ink:#E2D8C7; --ink2:#A19D98;
+  --muted:#747883; --accent:#7C2D32; --hot:#C57B71; --on-accent:#E2D3CE; --safe:#9DB8A0; --caution:#D9B36C;
+  --warning:#DE9865; --danger:#EB8A82;
+  --triad: repeating-linear-gradient(90deg, rgb(255 70 60 / .09) 0 4px, transparent 4px 6px, rgb(110 255 120 / .09) 6px 10px, transparent 10px 12px, rgb(90 130 255 / .09) 12px 16px, transparent 16px 18px), repeating-linear-gradient(0deg, rgb(0 0 0 / .3) 0 1px, transparent 1px 3px);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box}
+html{color-scheme:dark;scroll-behavior:smooth;scroll-padding-top:84px;background:var(--bg)}
+html[data-dir="moon-haze"]{color-scheme:light}
+body{margin:0;font:16px/1.55 var(--sans);color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+/* The canvas: a haze that ends in one edge of light, then grain or scanlines. */
+.canvas{position:relative;isolation:isolate;background:linear-gradient(180deg,var(--surface),var(--bg) 55%,color-mix(in srgb,var(--bg) 78%,var(--accent)))}
+[data-dir="moon-haze"] .canvas,[data-dir="moon-haze"].canvas{background:linear-gradient(180deg,var(--bg),var(--surface) 45%,color-mix(in srgb,var(--bg) 80%,var(--hairline)))}
+[data-dir="shrine-gate"] .canvas,[data-dir="shrine-gate"].canvas{background:linear-gradient(180deg,var(--bg),color-mix(in srgb,var(--bg) 30%,var(--elevated)) 62%,color-mix(in srgb,var(--elevated) 50%,var(--accent)))}
+.canvas::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background-image:var(--grain);opacity:.05;border-radius:inherit}
+[data-dir="shrine-gate"] .canvas::before,[data-dir="shrine-gate"].canvas::before{background-image:var(--triad);opacity:.55}
+body.canvas{min-height:100%}
+.crt{position:relative;isolation:isolate}
+.crt::after{content:"";position:absolute;inset:6px;border-radius:10px;pointer-events:none;background-image:var(--triad);opacity:.55}
+[data-dir="moon-haze"] .crt::after{display:none}
+
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,5.2vw,60px);line-height:1.04;letter-spacing:-.025em;font-weight:600;text-wrap:balance;max-width:18ch}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.12;letter-spacing:-.015em;font-weight:600;text-wrap:balance}
+h3{font-size:17px;font-weight:600}
+p{max-width:66ch}
+.lead{font-size:18px;color:var(--ink2);margin-top:20px}
+.note{color:var(--ink2);font-size:15px}
+.mono{font-family:var(--mono)}
+code,kbd{font:13.5px var(--mono)}
+kbd{color:var(--ink)}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+section{padding:72px 0 8px;border-top:1px solid var(--hairline);margin-top:72px}
+section:first-of-type{border-top:0;margin-top:0;padding-top:56px}
+.sec-head{display:grid;gap:10px;margin-bottom:32px}
+:focus-visible{outline:2px solid var(--hot);outline-offset:3px;border-radius:6px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+
+/* Header */
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--hairline)}
+.bar{display:flex;align-items:center;gap:20px;min-height:64px;flex-wrap:wrap;padding-block:8px}
+.mark{font-weight:600;letter-spacing:.22em;font-size:14px}
+.bar nav{display:flex;gap:4px;margin-right:auto}
+.bar nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;text-decoration:none;color:var(--ink2);font-size:15px}
+.bar nav a:hover{color:var(--ink)}
+
+/* Segmented switch with one gliding light */
+.seg{position:relative;display:inline-flex;padding:3px;border:1px solid var(--hairline);border-radius:999px;background:var(--surface)}
+.seg button{position:relative;z-index:1;min-height:44px;padding:0 16px;border-radius:999px;color:var(--ink2);font-size:14.5px;transition:color .16s}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-checked="true"],.seg button[aria-selected="true"]{color:var(--on-accent)}
+.seg .light{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:999px;background:var(--accent);transition:transform .26s var(--spring),width .26s var(--spring)}
+
+/* Ruled rows */
+.rows{border-top:1px solid var(--hairline)}
+.row{display:grid;gap:8px 24px;align-items:center;padding:14px 0;border-bottom:1px solid var(--hairline)}
+.dir-row{grid-template-columns:170px 150px 1fr auto}
+.ladder{display:flex;height:28px;border-radius:6px;overflow:hidden;border:1px solid var(--hairline)}
+.ladder i{flex:1}
+.quiet{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:1px solid var(--hairline);border-radius:999px;font-size:14.5px;transition:border-color .14s,background .14s}
+.quiet:hover{border-color:var(--ink2);background:color-mix(in srgb,var(--elevated) 55%,transparent)}
+.primary{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:600;font-size:16px;transition:background .14s}
+.primary:hover{background:color-mix(in srgb,var(--ink) 80%,var(--hot))}
+
+/* Palette */
+.tokens{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 24px}
+.token{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--hairline)}
+.token i{width:34px;height:34px;border-radius:8px;border:1px solid var(--hairline);flex:none}
+.token b{display:block;font-weight:500;font-size:14px}
+.token span{font:12.5px var(--mono);color:var(--ink2)}
+.scroll-x{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--hairline);white-space:nowrap}
+th{font-weight:500;color:var(--ink2)}
+.pair{display:inline-block;min-width:112px;padding:6px 10px;border-radius:6px;font:13px var(--mono);border:1px solid var(--hairline)}
+
+/* Framed prototypes: objects on the page ground, never cards in cards */
+.frame{border:1px solid var(--hairline);border-radius:18px;overflow:hidden}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.chip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);font:14px var(--mono);border-bottom:2px solid transparent}
+.chip:hover{background:color-mix(in srgb,var(--elevated) 60%,transparent);color:var(--ink)}
+.chip[aria-pressed="true"],.chip[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--hot);border-radius:8px 8px 0 0}
+
+/* Web */
+.web{padding:28px clamp(20px,4vw,52px) 52px}
+.web-nav{display:flex;gap:24px;align-items:center;font-size:15px;color:var(--ink2);margin-bottom:clamp(36px,7vw,84px)}
+.web-nav b{color:var(--ink);letter-spacing:.2em;font-size:13.5px;margin-right:auto}
+.web-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:clamp(24px,5vw,72px);align-items:end}
+.web h3{font-size:clamp(30px,4.4vw,54px);line-height:1.04;letter-spacing:-.025em;text-wrap:balance}
+.instrument{padding:10px;border-radius:24px;background:color-mix(in srgb,var(--surface) 90%,transparent);border:1px solid var(--hairline)}
+.screen{border-radius:14px;padding:26px 24px 20px;background:color-mix(in srgb,var(--bg) 55%,#000);display:flex;align-items:flex-end;gap:12px;justify-content:flex-end}
+[data-dir="moon-haze"] .screen{background:var(--elevated)}
+.screen svg{display:block;max-width:100%;height:auto;flex:1 1 auto}
+.screen .unit{color:var(--ink2);font-size:15px;white-space:nowrap}
+.dot{fill:color-mix(in srgb,var(--ink) 7%,transparent);transition:fill .12s}
+.dot.on{fill:var(--ink)}
+.alarm .dot.on{fill:var(--danger)}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--hairline);font-size:15px}
+.kv span:first-child{color:var(--ink2)}
+
+/* Terminal */
+.term{background:var(--bg);font:13.5px/1.5 var(--mono);padding:18px 20px;min-height:420px;white-space:pre;overflow-x:auto;color:var(--ink);tab-size:2}
+.term .d{color:var(--ink2)} .term .b{font-weight:700}
+.t1{color:var(--safe)} .t2{color:var(--caution)} .t3{color:var(--warning)} .t4{color:var(--danger)} .hot{color:var(--hot)}
+
+/* Watch */
+.watch{background:var(--bg);font:13px/1.5 var(--mono);padding:14px 16px 0}
+.watch-head{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:8px}
+.panes{display:grid;grid-template-columns:2fr 3fr;gap:10px}
+.panes fieldset:nth-child(3){grid-column:1/2}
+.watch fieldset{margin:0;min-width:0;border:1px solid var(--hairline);border-radius:4px;padding:6px 12px 10px;height:236px;overflow:hidden}
+.watch fieldset.focus{border-color:var(--hot)}
+.watch legend{padding:0 6px;color:var(--ink2)}
+.watch fieldset.focus legend{color:var(--ink)}
+.watch pre{margin:0;font:inherit;white-space:pre;overflow:hidden}
+.wrow{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:10px;width:100%;text-align:left;padding:1px 4px;border-left:2px solid transparent}
+.wrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow.sel{background:var(--elevated);border-left-color:var(--hot)}
+.watch-foot{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;padding:6px 0 8px;border-top:1px solid var(--hairline);margin-top:10px}
+.watch-foot button{min-height:44px;padding:0 8px;color:var(--ink2);border-radius:6px}
+.watch-foot button:hover{color:var(--ink);background:color-mix(in srgb,var(--elevated) 60%,transparent)}
+.watch-foot input{flex:1 1 180px;min-height:44px;background:transparent;border:0;border-bottom:1px solid var(--hairline);font:inherit;outline-offset:2px}
+.spark{color:var(--hot);line-height:1.05;letter-spacing:0}
+
+/* Native shell prototype */
+.shell{display:flex;flex-direction:column;min-height:620px}
+.shell-top,.shell-foot{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:0 20px;background:color-mix(in srgb,var(--surface) 90%,transparent)}
+.shell-top{border-bottom:1px solid var(--hairline);min-height:56px}
+.shell-foot{border-top:1px solid var(--hairline);min-height:44px;font-size:13.5px;color:var(--ink2)}
+.shell-tabs{display:flex;overflow-x:auto;margin-right:auto}
+.shell-tabs button{min-height:56px;padding:0 12px;color:var(--ink2);font-size:15px;border-bottom:2px solid transparent;white-space:nowrap}
+.shell-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--hot)}
+.shell-tabs kbd{color:var(--ink2);margin-right:6px;font-size:12.5px}
+.state{font:12.5px var(--mono);color:var(--safe);border:1px solid var(--safe);border-radius:999px;padding:3px 10px}
+.target{font:12.5px var(--mono);color:var(--ink2)}
+.shell-body{flex:1;padding:32px clamp(18px,4vw,44px) 36px}
+.calm{max-width:640px;margin:0 auto}
+.calm h3{font-size:clamp(28px,4vw,40px);font-weight:500;letter-spacing:-.02em;line-height:1.1}
+.finding{display:flex;gap:12px;margin:20px 0 24px;font-size:17px}
+.finding i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--warning);margin-top:9px}
+.picker{position:relative}
+.picker .pill{position:absolute;left:0;right:0;top:3px;height:58px;border-radius:18px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 28%,#000),var(--accent));transition:transform .26s var(--spring)}
+.picker button{position:relative;display:grid;grid-template-columns:44px 1fr;align-items:center;width:100%;min-height:64px;text-align:left;border-radius:18px;transition:color .16s}
+.picker button b{display:block;font-weight:500;font-size:17px}
+.picker button small{font-size:13.5px;color:var(--ink2)}
+.picker button[aria-checked="true"],.picker button[aria-checked="true"] small{color:var(--on-accent)}
+.picker .well{justify-self:center;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center}
+.picker button[aria-checked="true"] .well::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--on-accent)}
+.cols{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(20px,4vw,48px)}
+.bars{display:flex;align-items:flex-end;gap:3px;height:104px;touch-action:none;cursor:ew-resize;border-radius:6px}
+.bars i{flex:1;min-width:2px;border-radius:2px 2px 0 0;background:linear-gradient(180deg,var(--hairline),color-mix(in srgb,var(--hairline) 18%,transparent));position:relative}
+.bars i.lit{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) calc(100% - var(--heat)),var(--hot)),color-mix(in srgb,var(--hot) 18%,transparent))}
+.bars i.pick{background:linear-gradient(180deg,var(--ink),color-mix(in srgb,var(--ink) 18%,transparent))}
+.bars i.pick::before{content:"";position:absolute;left:50%;top:-10px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ink)}
+.hbar{display:grid;grid-template-columns:minmax(96px,150px) 1fr 86px;gap:12px;align-items:center;padding:6px 0;font:13px var(--mono)}
+.hbar .track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--hairline) 45%,transparent)}
+.hbar .track i{display:block;height:100%;border-radius:3px;background:var(--hot);min-width:3px}
+.hbar .track i.alarm{background:var(--danger)}
+.hbar span:last-child{text-align:right;color:var(--ink2)}
+.lane{display:flex;gap:3px;margin:8px 0 4px}
+.lane i{flex:1;height:16px;border-radius:2px;background:var(--hot)}
+.lane.e i{background:var(--muted)}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) 74px 84px;gap:12px;align-items:center;width:100%;min-height:44px;padding:0 8px;text-align:left;border-bottom:1px solid var(--hairline);font-size:14.5px}
+.mrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow span:nth-child(2){color:var(--ink2);font-size:13.5px}
+.mrow span:nth-child(3){font:12.5px var(--mono);text-align:right}
+.mrow[aria-selected="true"]{background:var(--elevated);border-radius:6px}
+.mrow[aria-selected="true"] span:nth-child(2){color:var(--ink)}
+.mlist{max-height:372px;overflow-y:auto;border-top:1px solid var(--hairline)}
+.field{min-height:44px;padding:0 12px;border:1px solid var(--hairline);border-radius:8px;background:var(--surface);font:14px var(--mono);width:100%;max-width:220px}
+.field::placeholder{color:var(--ink2)}
+.hold{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:999px;border:1.5px solid var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);touch-action:none;user-select:none;-webkit-user-select:none}
+.hold[disabled]{border-color:var(--hairline);background:none;color:var(--ink2);cursor:not-allowed}
+.hold i{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:color-mix(in srgb,var(--danger) 45%,transparent)}
+.hold span{position:relative}
+
+/* Command palette */
+.scrim{position:fixed;inset:0;z-index:50;background:rgb(0 0 0 / .55);display:none;align-items:flex-start;justify-content:center;padding:88px 16px 16px}
+.scrim.open{display:flex}
+.pal{width:min(680px,100%);background:var(--surface);border:1px solid var(--hairline);border-radius:16px;padding:14px;transform-origin:top center;animation:pal-in .18s cubic-bezier(.2,.8,.2,1)}
+@keyframes pal-in{from{opacity:0;transform:translateY(-8px) scale(.98)}}
+.pal input{width:100%;min-height:48px;background:transparent;border:0;font-size:18px;outline:none}
+.pal input::placeholder{color:var(--ink2)}
+.pal-chips{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--hairline);margin-bottom:6px}
+.pal-chips .chip{font-family:var(--sans)}
+.pal-list{max-height:420px;overflow-y:auto}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:48px;padding:4px 10px;text-align:left;border-radius:8px}
+.prow b{display:block;font-weight:500;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow small{display:block;font:12px var(--mono);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow kbd{border:1px solid var(--hairline);border-radius:6px;padding:3px 8px;font-size:12.5px;color:var(--ink2)}
+.prow[aria-selected="true"]{background:var(--elevated)}
+.prow[aria-selected="true"] b,.prow[aria-selected="true"] small,.prow[aria-selected="true"] kbd{color:var(--ink)}
+.pal-foot{padding:8px 4px 0;font-size:13px;color:var(--ink2)}
+footer{padding:56px 0 72px;color:var(--ink2);font-size:14.5px}
+
+@media (max-width:860px){
+  .bar nav{display:none}
+  .bar{gap:6px 12px}
+  .mark{margin-right:auto}
+  .bar>.seg{order:3;display:flex;width:100%}
+  .bar>.seg button{flex:1}
+  html{scroll-padding-top:132px}
+  .dir-row{grid-template-columns:1fr auto}
+  .dir-row .ladder{grid-column:1/-1;order:3}
+  .dir-row p{grid-column:1/-1;order:4}
+  .web-grid,.cols,.panes{grid-template-columns:1fr}
+  .panes fieldset:nth-child(3){grid-column:auto}
+  .seg button{padding:0 12px}
+  .shell-body .seg{display:flex}
+  .shell-body .seg button{flex:1 1 auto;padding:0 8px;font-size:13.5px;white-space:nowrap}
+  .mrow{grid-template-columns:minmax(0,1fr) 84px}
+  .mrow span:nth-child(2){display:none}
+  .watch pre{overflow-x:auto}
+  section{padding-top:48px;margin-top:48px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body class="canvas">
+<header>
+  <div class="wrap bar">
+    <span class="mark">STRATUM</span>
+    <nav aria-label="Sections">
+      <a href="#palette">Palette</a><a href="#web">Web</a><a href="#cli">CLI</a><a href="#watch">Watch</a><a href="#gui">Native shell</a>
+    </nav>
+    <div class="seg" id="dir-switch" role="radiogroup" aria-label="Direction"><span class="light"></span></div>
+    <button class="quiet" id="open-pal" type="button"><kbd id="pal-key">Ctrl+K</kbd></button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="directions">
+    <h1>Three directions for Stratum, one theme file.</h1>
+    <p class="lead">Each direction below is a real theme in <code>crates/stratum-theme</code>. The switch in the header reskins this whole page from the same tokens the CLI, the watch TUI and the native shell read from <code>stratum-theme.toml</code>. The measured figures are from the COHENPC capture in <code>docs/benchmarks.md</code>. The per-sample wakeup streams are simulated around them.</p>
+    <div class="rows" id="dir-rows" style="margin-top:40px"></div>
+    <p class="note" style="margin-top:20px">Recommendation: ship Oxide Haze as the default, Moon Haze as the daylight option, Shrine Gate as the opt-in console.</p>
+  </section>
+
+  <section id="palette">
+    <div class="sec-head">
+      <h2>Palette and contrast</h2>
+      <p class="note">Fourteen colour tokens per theme. The table computes WCAG contrast live for every ink and ground the theme pairs. The same pairs are asserted in <code>cargo test -p stratum-theme</code>.</p>
+    </div>
+    <div class="tokens" id="tokens"></div>
+    <div class="scroll-x" style="margin-top:28px"><table id="contrast"></table></div>
+    <p class="note" id="contrast-note" style="margin-top:14px"></p>
+  </section>
+
+  <section id="web">
+    <div class="sec-head">
+      <h2>Web</h2>
+      <p class="note">The landing page hero in this direction: one claim, one measured figure, one action.</p>
+    </div>
+    <div class="frame canvas web">
+      <div class="web-nav"><b>STRATUM</b><span>Benchmarks</span><span>Docs</span></div>
+      <div class="web-grid">
+        <div>
+          <h3>Find the driver that is stealing your frames.</h3>
+          <p class="lead">Stratum traces DPC and ISR time on your own machine, then applies only the rules that trace justifies. Every change is logged and reversible.</p>
+          <p style="margin-top:28px"><button class="primary" type="button">Download for Windows</button></p>
+        </div>
+        <div>
+          <div class="instrument crt"><div class="screen alarm"><svg id="web-dots" role="img" aria-label="11,202 DPCs per second"></svg><span class="unit">DPC/s</span></div></div>
+          <p style="margin:14px 0 6px">Wdf01000.sys on COHENPC, i9-13900K</p>
+          <div class="kv"><span>Kernel timer</span><span class="mono">500.0 µs</span></div>
+          <div class="kv"><span>Scheduler wakeup, p50</span><span class="mono">0.15 µs</span></div>
+          <div class="kv"><span>DRAM latency</span><span class="mono">31.67 ns/hop</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cli">
+    <div class="sec-head">
+      <h2>Guided CLI</h2>
+      <p class="note">On a terminal, <code>stratum</code> prints guided output painted on the theme canvas. Piped, the same command prints pure JSON. Run a command.</p>
+    </div>
+    <div class="tools" id="cli-tools" role="toolbar" aria-label="Commands"></div>
+    <div class="frame"><div class="term" id="term" tabindex="0" role="log" aria-label="Terminal output"></div></div>
+  </section>
+
+  <section id="watch">
+    <div class="sec-head">
+      <h2><code style="font-size:.8em">stratum watch</code></h2>
+      <p class="note">The full-screen monitor. Click it, then use the keys in its footer: <kbd>1</kbd> to <kbd>4</kbd> focus a panel, <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>Enter</kbd> opens a rule, <kbd>:</kbd> takes a command, <kbd>t</kbd> changes theme, <kbd>f</kbd> filters by tier.</p>
+    </div>
+    <div class="frame"><div class="watch" id="watch-box" tabindex="0" aria-label="stratum watch prototype">
+      <div class="watch-head"><span><b>STRATUM</b> watch  <span class="t1">[DRY-RUN]</span>  COHENPC · i9-13900K · RTX 4060 Ti</span><span class="d" id="watch-theme" style="color:var(--ink2)"></span></div>
+      <div class="panes">
+        <fieldset data-p="1"><legend>[1] Topology &amp; CPU Sets</legend><pre id="w1"></pre></fieldset>
+        <fieldset data-p="2"><legend>[2] DPC/ISR &amp; Latency</legend><pre id="w2"></pre></fieldset>
+        <fieldset data-p="3" style="grid-column:span 1"><legend id="w3-title">[3] Catalog (93 Rules)</legend><div id="w3"></div></fieldset>
+        <fieldset data-p="4"><legend>[4] Ledger &amp; Stream</legend><pre id="w4"></pre></fieldset>
+      </div>
+      <div class="watch-foot" id="watch-foot"></div>
+    </div></div>
+  </section>
+
+  <section id="gui">
+    <div class="sec-head">
+      <h2>Native shell</h2>
+      <p class="note">The eframe/egui app, prototyped in HTML: a calm home with one action, an instrument drill-down, the manual matrix with its Tier 4 gate, and a ledger you scrub. <kbd>Ctrl+K</kbd> opens the palette from anywhere on this page.</p>
+    </div>
+    <div class="frame canvas shell" id="shell">
+      <div class="shell-top">
+        <span class="mark">STRATUM</span>
+        <div class="shell-tabs" role="tablist" aria-label="Views" id="shell-tabs"></div>
+        <span class="target">COHENPC  i9-13900K  RTX 4060 Ti</span>
+        <span class="state">DRY-RUN</span>
+      </div>
+      <div class="shell-body" id="shell-body" role="tabpanel"></div>
+      <div class="shell-foot"><span><kbd>Enter</kbd> Select</span><span><kbd>Esc</kbd> Back</span><span><kbd class="pal-key2">Ctrl+K</kbd> Command</span><span><kbd>F2</kbd> Theme</span><span><kbd>1-4</kbd> Views</span><span id="shell-status" style="margin-left:auto"></span></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Built from the live catalog: 93 rules, 11 myths, a 59-rule New PGOS plan for COHENPC. The board uses system font stacks so it stays one self-contained file.</p>
+  </footer>
+</main>
+
+<div class="scrim" id="scrim">
+  <div class="pal" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input id="pal-input" type="text" placeholder="Search rules, myths and commands" autocomplete="off" spellcheck="false" aria-controls="pal-list">
+    <div class="pal-chips" id="pal-chips"></div>
+    <div class="pal-list" id="pal-list" role="listbox"></div>
+    <div class="pal-foot" id="pal-foot"></div>
+  </div>
+</div>
+
+<script>
+const DATA = {"themes":{"oxide-haze":{"tokens":{"accent":"#7C2D32","accent_hot":"#C57B71","background":"#232836","caution":"#D9B36C","danger":"#EB8A82","elevated":"#3A404E","hairline":"#4E5461","ink_muted":"#747883","ink_primary":"#E2D8C7","ink_secondary":"#A19D98","on_accent":"#E2D3CE","safe":"#9DB8A0","surface":"#292E3C","warning":"#DE9865"},"grain":0.05,"triad":18,"checks":[["ink_primary","background",4.5],["ink_secondary","background",4.5],["ink_muted","background",3.0],["accent_hot","background",3.0],["safe","background",4.5],["caution","background",4.5],["warning","background",4.5],["danger","background",4.5],["ink_primary","surface",4.5],["ink_secondary","surface",4.5],["ink_muted","surface",3.0],["accent_hot","surface",3.0],["safe","surface",4.5],["caution","surface",4.5],["warning","surface",4.5],["danger","surface",4.5],["ink_primary","elevated",4.5],["on_accent","accent",4.5],["background","ink_primary",4.5]]},"moon-haze":{"tokens":{"accent":"#3A404E","accent_hot":"#232836","background":"#E2D8C7","caution":"#6E5210","danger":"#8E2A2E","elevated":"#F2EDE6","hairline":"#A19D98","ink_muted":"#747883","ink_primary":"#232836","ink_secondary":"#3A404E","on_accent":"#E2D8C7","safe":"#2E5A44","surface":"#EBE4D8","warning":"#8A4718"},"grain":0.05,"triad":0,"checks":[["ink_primary","background",4.5],["ink_secondary","background",4.5],["ink_muted","background",3.0],["accent_hot","background",3.0],["safe","background",4.5],["caution","background",4.5],["warning","background",4.5],["danger","background",4.5],["ink_primary","surface",4.5],["ink_secondary","surface",4.5],["ink_muted","surface",3.0],["accent_hot","surface",3.0],["safe","surface",4.5],["caution","surface",4.5],["warning","surface",4.5],["danger","surface",4.5],["ink_primary","elevated",4.5],["on_accent","accent",4.5],["background","ink_primary",4.5]]},"shrine-gate":{"tokens":{"accent":"#7C2D32","accent_hot":"#C57B71","background":"#10121E","caution":"#D8B26A","danger":"#F0655A","elevated":"#2D1827","hairline":"#51212C","ink_muted":"#975D5B","ink_primary":"#E2D3CE","ink_secondary":"#D4A7A0","on_accent":"#E2D3CE","safe":"#8FB59A","surface":"#1D1522","warning":"#E08A5A"},"grain":0.0,"triad":18,"checks":[["ink_primary","background",4.5],["ink_secondary","background",4.5],["ink_muted","background",3.0],["accent_hot","background",3.0],["safe","background",4.5],["caution","background",4.5],["warning","background",4.5],["danger","background",4.5],["ink_primary","surface",4.5],["ink_secondary","surface",4.5],["ink_muted","surface",3.0],["accent_hot","surface",3.0],["safe","surface",4.5],["caution","surface",4.5],["warning","surface",4.5],["danger","surface",4.5],["ink_primary","elevated",4.5],["on_accent","accent",4.5],["background","ink_primary",4.5]]}},"rules":[["kernel.bcd.clean_timer_defaults","Restore Invariant TSC Timer Defaults (Delete Legacy HPET Overrides)","Kernel",1,"Trace-verified","bcdedit x3","Removes harmful legacy useplatformclock/tscsyncpolicy/disabledynamictick BCD overrides so Windows uses the CPU invariant TSC.","Restores prior BCD values recorded in the ledger before deletion."],["kernel.timer.global_resolution_requests","Enable GlobalTimerResolutionRequests on Windows 11","Kernel",2,"Hardware-gated","registry","Restores Win10-style global timer resolution propagation when an active game requests 0.5-1.0 ms resolution.","Deletes GlobalTimerResolutionRequests or restores its prior DWORD."],["kernel.irq.gpu_msi_mode","Force Message Signaled Interrupts (MSI) on Primary GPU","Kernel",1,"Trace-verified","msi mode","Ensures the primary GPU uses MSI/MSI-X instead of legacy shared line-based IRQs.","Restores prior MSISupported value under the GPU PCI Interrupt Management key."],["kernel.irq.isolate_gpu_nic_usb_affinity","Isolate GPU, NIC, and Mouse USB xHCI Interrupt Affinities Off Core 0","Kernel",2,"Hardware-gated","irq affinity x3","Routes hardware interrupts for GPU, NIC, and high-polling USB xHCI controllers onto dedicated non-Core-0 physical cores.","Removes or restores Interrupt Management\\Affinity Policy keys for each targeted PCIe device."],["kernel.mmcss.gaming_profile","Tune MMCSS Games Task Priority & GPU Priority","Kernel",1,"Trace-verified","registry x3","Configures Multimedia Class Scheduler Service Games profile (GPU Priority=8, Priority=6, Scheduling Category=High).","Restores original MMCSS\\Tasks\\Games registry values from the ledger."],["kernel.memory.disable_memory_compression","Disable Memory Compression (High-RAM Desktops)","Kernel",2,"Hardware-gated","registry","Avoids CPU cycles spent compressing/decompressing standby pages on >=32 GB RAM desktops.","Re-enables Memory Compression via Enable-MMAgent -MemoryCompression."],["power.epp.zero_desktop","Set Processor Energy Performance Preference (EPP) to 0 on AC","Power",1,"Trace-verified","powercfg","Instructs Intel Speed Shift / AMD CPPC hardware P-state controllers to prioritize instant clock ramp on AC power.","Restores original PERFEPP AC index captured in the ledger."],["power.pcie.disable_aspm","Disable PCIe Link State Power Management (ASPM) on AC","Power",1,"Trace-verified","powercfg","Prevents PCIe lanes (GPU, NVMe, NIC, USB) from dropping into L0s/L1 low-power link states on AC.","Restores original PCIe ASPM AC setting via powercfg."],["power.nvme.disable_noppme_and_throttle_states","Disable NVMe NOPPME & Legacy CPU Throttle States on AC (Balanced-Safe)","Power",1,"Trace-verified","powercfg x2","Disables NVMe Non-Operational Power State Permissive Mode (NOPPME=0) and legacy processor throttle states (=0) while keeping Balanced Modern Standby and X3D parking intact.","Restores original NVMe NOPPME and THROTTLING AC indices via powercfg."],["power.cpu.disable_core_parking_non_dual_ccd","Disable Core Parking (Uniform / Single-CCD Desktops Only)","Power",2,"Hardware-gated","powercfg","Sets Processor Core Parking Min Cores to 100% on single-CCD or uniform desktops, explicitly blocked on dual-CCD AMD X3D.","Restores original CPMINCORES powercfg AC value."],["power.x3d.preserve_balanced_parking","Enforce AMD Dual-CCD X3D Parking & Game Bar Invariant","Power",1,"Trace-verified","powercfg, registry","Keeps core parking enabled and Xbox Game Bar foreground detection active so dual-CCD Ryzen X3D chips park CCD1 cleanly.","Restores previous GameBar and CPMINCORES settings."],["power.cpu.disable_idle_cstates_os","Disable OS Processor Idle States (IDLEDISABLE=1)","Power",2,"Hardware-gated","powercfg","Prevents Windows from issuing deep CPU C-state halts on AC power to eliminate ACPI.sys wake latency spikes.","Sets IDLEDISABLE back to 0 via powercfg."],["gpu.win11.optimizations_windowed_games","Enable Windows 11 Optimizations for Windowed Games (Flip Model / Independent Flip)","GPU",1,"Trace-verified","registry","Upgrades DX10/DX11 borderless-windowed games to modern DXGI Flip Model to bypass DWM composition latency.","Restores DirectX UserGpuPreferences SwapEffectUpgradeEnable value."],["gpu.wddm.enable_hags","Enable Hardware-Accelerated GPU Scheduling (HAGS)","GPU",1,"Hardware-gated","registry","Offloads GPU command queue scheduling to the dedicated GPU scheduling processor (required for Frame Generation & Reflex stacks).","Restores HwSchMode DWORD under GraphicsDrivers."],["gpu.dwm.disable_mpo_override","Disable Multiplane Overlays (MPO) (Diagnostic / Multi-Monitor Stutter Fix)","GPU",2,"Hardware-gated","registry","Sets DWM OverlayTestMode=5 only when MPO causes multi-monitor flickering or windowed frame-pacing desync.","Deletes DWM\\OverlayTestMode to restore native Windows MPO."],["gpu.driver.strip_telemetry_and_overlays","Strip GPU Driver Telemetry & Overlay Bloat (Clean Package)","GPU",1,"Trace-verified","driver strip","Strips NVIDIA/AMD telemetry containers, background updaters, and overlay hooks while preserving core display/PhysX/Reflex drivers.","Reinstall standard full vendor driver package."],["gpu.game_mode.enable","Enable Windows 11 Game Mode","GPU",1,"Trace-verified","registry","Suppresses Windows Update driver restarts and background notification interruptions during active fullscreen/borderless games.","Restores AutoGameModeEnabled DWORD."],["usb.power.disable_selective_suspend","Disable USB Selective Suspend on AC","USB input",1,"Trace-verified","powercfg","Prevents Windows from putting idle USB HID mice, keyboards, and audio DACs into low-power suspend.","Restores USB Selective Suspend AC index via powercfg."],["usb.xhci.msi_mode","Ensure MSI/MSI-X Enabled on Mouse USB xHCI Controller","USB input",1,"Trace-verified","msi mode","Verifies and enables MSI mode on the xHCI host controller serving the primary gaming mouse.","Restores original MSISupported registry value on the xHCI device."],["input.mouse.disable_enhance_pointer_precision","Disable Mouse Acceleration (1:1 Raw Pointer Curve)","USB input",1,"Preference","registry x3","Sets MouseSpeed=0, MouseThreshold1=0, MouseThreshold2=0 for deterministic 1:1 cursor movement.","Restores original Control Panel\\Mouse threshold and speed strings."],["network.nic.msi_mode","Enable MSI/MSI-X on Primary Network Adapter","Network",1,"Trace-verified","msi mode","Ensures the primary Ethernet/Wi-Fi NIC uses MSI/MSI-X to prevent shared IRQ latency spikes.","Restores original MSISupported registry value on the NIC PCI device."],["network.mmcss.disable_network_throttling","Disable MMCSS Non-Multimedia Network Throttling Index","Network",1,"Hardware-gated","registry","Sets NetworkThrottlingIndex=0xFFFFFFFF so background media playback does not cap non-MMCSS packet rates at 10 packets/ms.","Restores NetworkThrottlingIndex to default 10 (0xA)."],["network.nic.disable_eee_power_saving","Disable Energy-Efficient Ethernet (EEE) & Green Ethernet","Network",1,"Trace-verified","registry","Disables NIC low-power idle link sleep (EEE/Green Ethernet/Power Saving Mode) on desktop wired adapters.","Restores NIC Energy-Efficient Ethernet advanced driver property."],["storage.ntfs.disable_last_access_and_8dot3","Disable NTFS Last-Access Timestamp & Legacy 8.3 Name Creation","Storage",1,"Trace-verified","registry x2","Eliminates redundant NTFS metadata writes on every file read and disables DOS 8.3 short-name generation.","Restores NtfsDisableLastAccessUpdate and NtfsDisable8dot3NameCreation."],["storage.nvme.msi_mode","Ensure MSI/MSI-X Enabled on Primary NVMe Controller","Storage",1,"Trace-verified","msi mode","Ensures stornvme.sys / NVMe controllers use MSI-X queues instead of shared legacy IRQs.","Restores original NVMe controller MSISupported value."],["debloat.ai.disable_copilot_recall_hooks","Disable Windows Copilot, Recall Snapshots & AI Background Hooks (Servicing-Safe)","Debloat",1,"Trace-verified","registry x8","Applies Group Policy keys to disable Windows Copilot, Recall screen-indexing snapshots, and Windows AI data analysis without breaking CBS.","Deletes WindowsCopilot and WindowsAI policy keys."],["debloat.oem.block_wpbt_and_peripheral_coinstallers","Block OEM WPBT Firmware Bloat Injection & Peripheral Auto-Installers","Debloat",1,"Trace-verified","registry x3","Blocks motherboard UEFI WPBT binary injection (e.g. Armoury Crate) and stops Windows auto-installing Razer/Logitech/OEM bloatware co-installers on plug-in.","Deletes DisableWpbtExecution, PreventDeviceMetadataFromNetwork, and DisableCoInstallers."],["debloat.shell.disable_cross_device_resume","Disable Windows 11 Cross-Device Resume Background Host","Debloat",1,"Trace-verified","registry","Disables CrossDeviceResume background polling without breaking Explorer shell stability.","Deletes DisableCrossDeviceResume policy value."],["debloat.telemetry.policies_and_tasks","Disable Windows Telemetry Policies, DiagTrack & Compatibility Appraiser Tasks","Debloat",1,"Trace-verified","registry, service, task x2","Minimizes diagnostic telemetry via official policy, disables DiagTrack service, and disables periodic CompatTelRunner scheduled tasks.","Restores AllowTelemetry, re-enables DiagTrack, and re-enables scheduled tasks."],["debloat.consumer_appx_bloat","Remove Consumer AppX Bloatware & Sponsored Content Delivery","Debloat",1,"Preference","registry, appx x4","Removes Bing News/Weather, Clipchamp, Solitaire, Teams consumer stub, and disables CloudContent silent app re-installation.","Re-enables CloudContent policy; removed Store apps can be reinstalled from Microsoft Store."],["debloat.remove_xbox_game_bar","Disable & Remove Xbox Game Bar + GameDVR Capture Hooks","Debloat",2,"Hardware-gated","registry x2","Disables GameDVR background recording and Game Bar overlay hooks, automatically blocked on Dual-CCD AMD X3D CPUs.","Restores GameDVR_Enabled=1 and reinstalls Microsoft.XboxGamingOverlay."],["shell.customization.classic_context_menu_and_clean_taskbar","Restore Classic Win10 Context Menu, Disable Widgets & Search Web Bloat","Shell",1,"Preference","registry x3","Restores full Win32 right-click context menu, hides News/Widgets panel, and disables Bing web search in Start Menu.","Removes CLSID override and restores Bing/Widgets Explorer policy keys."],["iso.og.deep_strip_cbs_wim","OG Deep-Strip Offline WIM Component Pruning (ReviOS / XOS Style)","ISO",4,"Preference","wim strip","Prunes Edge, WebView2, heavy WinSxS optional packages, and consumer subsystems offline inside install.wim prior to boot.","Requires reflashing or switching back to the Standard Servicing-Safe ISO / parent VHDX."],["security.vbs_hvci.disable","Disable Virtualization-Based Security (VBS) & Memory Integrity (HVCI)","Security",3,"Trace-verified","registry x2","Removes hypervisor EPT/HVCI code-integrity overhead for +3% to +15% CPU-bound FPS on supported games.","Restores EnableVirtualizationBasedSecurity=1 and HVCI Enabled=1, then reboots."],["security.cpu_mitigations.disable_spectre_meltdown","Disable Software Spectre / Meltdown CPU Mitigations","Security",3,"Hardware-gated","registry x2","Sets FeatureSettingsOverride=3 to bypass OS software branch-target/KVA shadow mitigations.","Deletes FeatureSettingsOverride and FeatureSettingsOverrideMask."],["security.defender.game_folder_exclusions_only","Keep Windows Defender Active + Add Game Library Real-Time Exclusions","Security",2,"Trace-verified","registry","Eliminates MsMpEng.exe on-access file scanning spikes during game asset loads without disabling system-wide malware protection.","Removes Stratum-added Defender exclusion paths."],["security.defender.disable_realtime","Disable Windows Defender Real-Time Protection (Extreme Dedicated Gaming Rig)","Security",3,"Trace-verified","registry","Disables Defender real-time minifilter scanning completely for dedicated single-purpose gaming systems.","Deletes DisableRealtimeMonitoring and DisableAntiSpyware policy keys."],["uefi.ami.disable_cpu_cstates","AMI UEFI Direct Edit: Disable Deep CPU C-States (SCEWIN / Pre-Boot)","UEFI",4,"Hardware-gated","uefi nvram","Modifies AMI BIOS NVRAM CPU C-States setting directly with mandatory full NVRAM backup, anti-cheat pre-check, and driver cleanup.","Imports SHA-256 verified pre-write nvram.txt backup or resets BIOS via Clear CMOS."],["uefi.ami.enable_rebar_above4g","AMI UEFI Direct Edit: Enable Above 4G Decoding & Resizable BAR","UEFI",4,"Trace-verified","uefi nvram x2","Enables Above 4G Decoding and Re-Size BAR Support in AMI UEFI NVRAM when read-only auditor detects ReBAR is OFF.","Restores pre-write nvram.txt backup or disables ReBAR in BIOS."],["kernel.mmcss.system_responsiveness_10","Set MMCSS SystemResponsiveness to 10% (Minimum Unclamped Floor)","Kernel",1,"Trace-verified","registry","Reserves 10% CPU for low-priority background tasks (lowest value Windows honors without clamping back to 20%).","Restores original SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\SystemResponsiveness from atomic ledger."],["kernel.scheduler.win32priority_short_variable_26","Set Win32PrioritySeparation to 0x26 (Short Quantum, Variable, 3:1 Foreground Boost)","Kernel",1,"Hardware-gated","registry","Ensures standard responsive client foreground scheduling (38 / 0x26).","Restores original SYSTEM\\CurrentControlSet\\Control\\PriorityControl\\Win32PrioritySeparation from atomic ledger."],["kernel.scheduler.win32priority_short_fixed_28","Set Win32PrioritySeparation to 0x28 (Short Quantum, Fixed, 0 Boost)","Kernel",2,"Hardware-gated","registry","Optional short fixed-quantum profile for A/B PresentMon testing on uniform desktops.","Restores original SYSTEM\\CurrentControlSet\\Control\\PriorityControl\\Win32PrioritySeparation from atomic ledger."],["kernel.memory.disable_clear_pagefile_shutdown","Disable ClearPageFileAtShutdown for Fast Reboots","Kernel",1,"Preference","registry","Avoids zeroing gigabytes of pagefile sectors during reboot.","Restores original SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\ClearPageFileAtShutdown from atomic ledger."],["kernel.crashdump.minidump_only","Configure Kernel Crash Dumps to Small Minidump (256 KB)","Kernel",1,"Preference","registry","Keeps BSOD diagnostics intact while preventing 64 GB RAM dump writes on crash.","Restores original SYSTEM\\CurrentControlSet\\Control\\CrashControl\\CrashDumpEnabled from atomic ledger."],["kernel.fastboot.disable_hiberboot","Disable Windows Fast Startup (HiberbootEnabled=0)","Power",1,"Trace-verified","registry","Ensures clean kernel/driver re-initialization on shutdown and prevents stale DPC/driver state across sessions.","Restores original SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power\\HiberbootEnabled from atomic ledger."],["power.cpu.perfcheck_30ms_hybrid_safe","Restore Processor Performance Check Interval to 30 ms (Fix 5,000 ms Power Plan Bug)","Power",1,"Trace-verified","powercfg","Restores 30 ms scheduler performance evaluation interval so Intel Thread Director and AMD CPPC react quickly.","Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/4d2b0152-7d5c-498b-88e2-34345392a2c5 AC index."],["power.cpu.perfboostpol_100","Set Processor Performance Boost Policy (PERFBOOSTPOL) to 100% on AC","Power",1,"Trace-verified","powercfg","Permits full turbo boost headroom immediately on AC power without locking idle C-states.","Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/45bcc044-d885-43e2-8605-ee0ec6e96b59 AC index."],["power.cpu.hetero_prefer_performant","Prefer Performant Processors (P-Cores) for Foreground Threads on AC","Power",2,"Hardware-gated","powercfg","Biases hybrid CPU scheduling toward P-cores (`HeteroPolicy = 2`) for sustained gaming workloads.","Restores powercfg 54533251-82be-4824-96c1-47b60b740d00/93b8b6dc-0698-4d1c-9ee4-0644e900c85d AC index."],["power.usb.disable_usb3_link_pm","Disable USB 3.0 Link Power Management (U1/U2 States) on AC","Power",1,"Trace-verified","powercfg","Prevents USB 3.x ports (mice dongles, DACs, capture cards) from entering U1/U2 link sleep.","Restores powercfg 2a737441-1930-4402-8d77-b2bebba308a3/d4e98f31-5ffe-4ce1-be31-1b38b384c009 AC index."],["power.usb.hub_selective_suspend_timeout_0","Set USB Hub Selective Suspend Timeout to 0 ms on AC","Power",1,"Trace-verified","powercfg","Eliminates hub suspend timer transitions on desktop USB root hubs.","Restores powercfg 2a737441-1930-4402-8d77-b2bebba308a3/0853a681-27c8-4100-a2fd-82013e970683 AC index."],["power.nvme.disable_primary_idle_timeout","Disable Primary NVMe Idle Timeout (0 ms) on AC","Power",1,"Trace-verified","powercfg","Eliminates NVMe controller idle-sleep exit latency during asset streaming.","Restores powercfg 0012ee47-9041-4b5d-9b77-535fba8b1442/d639518a-e56d-4345-8af2-b9f32fb26109 AC index."],["power.nvme.disable_apst_latency_tolerance","Set Primary NVMe Power State Transition Latency Tolerance to 0 ms on AC","Power",1,"Trace-verified","powercfg","Keeps NVMe drives in PS0 active operational state on desktop AC power.","Restores powercfg 0012ee47-9041-4b5d-9b77-535fba8b1442/dbc9e238-6de9-49e3-92cd-8c2b4946b472 AC index."],["gpu.wddm.disable_hags_ab_test","Disable Hardware-Accelerated GPU Scheduling (HAGS Off, A/B Diagnostic)","GPU",2,"Hardware-gated","registry","Sets HwSchMode=1 for A/B PresentMon testing on setups with VR or dual-monitor capture stutters.","Restores original SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\HwSchMode from atomic ledger."],["gpu.dwm.full_disable_overlays","Fully Disable DWM Hardware Overlays (DisableOverlays=1)","GPU",2,"Hardware-gated","registry","Pairs with OverlayTestMode=5 to force complete MPO bypass when multi-monitor driver bugs persist.","Restores original SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\DisableOverlays from atomic ledger."],["gpu.nvidia.disable_hdcp","Disable NVIDIA HDCP Handshake (Capture Card & Low-Latency Display Mode)","GPU",2,"Hardware-gated","registry","Sets RMHdcpKeyglobZero=1 on NVIDIA display class driver to disable HDCP overhead.","Restores original SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\\RMHdcpKeyglobZero from atomic ledger."],["gpu.nvidia.disable_dynamic_pstate","Disable NVIDIA Dynamic P-State Stepping (Lock High Performance Clocks)","GPU",2,"Hardware-gated","registry","Prevents NVIDIA GPUs from downclocking mid-frame in CPU-bound esports titles.","Restores original SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\\DisableDynamicPstate from atomic ledger."],["input.accessibility.disable_sticky_filter_toggle_keys","Disable StickyKeys, FilterKeys & ToggleKeys Shortcuts (Correct REG_SZ Flags)","USB input",1,"Preference","registry","Prevents 5x Shift or 8s Right-Shift popups mid-game using proper REG_SZ strings (fixing WinUtil's REG_DWORD type bug).","Restores original Control Panel\\Accessibility\\StickyKeys\\Flags from atomic ledger."],["input.mouse.queue_size_16","Set MouseDataQueueSize to 16 (High-Polling Mouse Buffer Tuning)","USB input",2,"Hardware-gated","registry","Tightens mouclass.sys ring buffer size from default 100 to 16 packets.","Restores original SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters\\MouseDataQueueSize from atomic ledger."],["input.keyboard.queue_size_16","Set KeyboardDataQueueSize to 16","USB input",2,"Hardware-gated","registry","Tightens kbdclass.sys ring buffer size from default 100 to 16 packets.","Restores original SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters\\KeyboardDataQueueSize from atomic ledger."],["network.ipv6.prefer_ipv4_safe_0x20","Prefer IPv4 Over IPv6 Safely (DisabledComponents = 0x20, Preserving Loopback ::1)","Network",1,"Trace-verified","registry","Uses Microsoft's supported 0x20 bitmask instead of broken 0xFF (which breaks ::1 loopback, RPC, and WSL2).","Restores original SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\DisabledComponents from atomic ledger."],["network.wu.disable_delivery_optimization_p2p","Disable Windows Update Delivery Optimization P2P Uploads (DODownloadMode=0)","Network",1,"Trace-verified","registry","Stops Windows from silently uploading update chunks to other PCs over your upstream bandwidth mid-match.","Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode from atomic ledger."],["network.icmp.disable_teredo_tunnel","Disable Legacy Teredo IPv6 Tunneling","Network",2,"Preference","registry","Disables legacy Teredo tunneling overhead on native IPv4/IPv6 connections.","Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition\\Teredo_State from atomic ledger."],["storage.sysmain.disable_nvme","Disable SysMain (SuperFetch) Background Pre-Fetching on NVMe Systems","Services",2,"Preference","service","Stops SysMain background disk/RAM pre-warming reads on fast Gen4/Gen5 NVMe SSDs.","Restores service 'SysMain' original start mode."],["storage.wsearch.disable_indexing","Disable Windows Search Background Indexing Service (WSearch)","Services",2,"Preference","service","Eliminates SearchIndexer.exe background disk and CPU indexing bursts.","Restores service 'WSearch' original start mode."],["storage.ssd.ensure_trim_enabled","Ensure SSD TRIM Notifications Enabled (DisableDeleteNotification=0)","Storage",1,"Trace-verified","registry","Guarantees NTFS issues TRIM/UNMAP commands to NVMe/SATA SSDs to preserve sustained write IOPS.","Restores original SYSTEM\\CurrentControlSet\\Control\\FileSystem\\DisableDeleteNotification from atomic ledger."],["debloat.privacy.disable_advertising_and_tailored_experiences","Disable Windows Advertising ID & Tailored Diagnostic Experiences","Debloat",1,"Preference","registry","Disables cross-app advertising ID and diagnostic-based ad personalization.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled from atomic ledger."],["debloat.privacy.disable_spotlight_and_lockscreen_ads","Disable Windows Spotlight, Lock Screen Tips & Suggested Start Apps","Debloat",1,"Preference","registry","Stops ContentDeliveryManager background downloads and Start/Lock Screen promotional prompts.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager\\SubscribedContent-338389Enabled from atomic ledger."],["debloat.privacy.deny_generative_ai_consent","Deny OS-Wide Generative AI Capability Access (ConsentStore\\generativeAI)","Debloat",1,"Trace-verified","registry","Sets system capability consent store for generativeAI to Deny on Windows 11 24H2/25H2/26H2.","Restores original SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\generativeAI\\Value from atomic ledger."],["debloat.edge.split_block_edge_keep_webview2","Block Silent Microsoft Edge Reinstalls While Preserving WebView2 Runtime","Debloat",1,"Trace-verified","registry","Sets EdgeUpdate Install{56EB18F8-...}=0 while explicitly keeping WebView2 Install{F3017226-...}=1.","Restores original SOFTWARE\\Policies\\Microsoft\\EdgeUpdate\\Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062} from atomic ledger."],["debloat.edge.disable_startup_boost_and_background","Disable Microsoft Edge Startup Boost & Background Mode","Debloat",1,"Trace-verified","registry","Stops msedge.exe from pre-launching at boot and staying resident after closing browser windows.","Restores original SOFTWARE\\Policies\\Microsoft\\Edge\\StartupBoostEnabled from atomic ledger."],["debloat.onedrive.disable_sync_policy","Disable OneDrive File Sync & Auto-Start via Enterprise Policy","Debloat",2,"Preference","registry","Stops OneDrive.exe background file-watcher scans and sync uploads without breaking CBS.","Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive\\DisableFileSyncNGSC from atomic ledger."],["debloat.appx.remove_extended_consumer_pack","Remove Extended Consumer Bloat (PhoneLink, FeedbackHub, GetHelp, Teams, Outlook, DevHome)","Debloat",2,"Preference","appx x6","Removes additional pre-installed consumer UWP packages cleanly via Remove-AppxPackage + Provisioned removal.","Reinstall desired apps from Microsoft Store."],["services.wer.disable_error_reporting","Disable Windows Error Reporting Service (WerSvc)","Services",1,"Preference","service","Prevents WerFault.exe background crash report uploads while keeping local minidumps.","Restores service 'WerSvc' original start mode."],["services.maps.disable_maps_broker","Disable Downloaded Maps Manager (MapsBroker)","Services",1,"Preference","service","Disables background offline map update polling.","Restores service 'MapsBroker' original start mode."],["services.dmwappush.disable_wap_push","Disable WAP Push Telemetry Routing Service (dmwappushservice)","Services",1,"Preference","service","Disables diagnostic push routing service used alongside DiagTrack.","Restores service 'dmwappushservice' original start mode."],["services.remote_registry.disable","Disable Remote Registry Service (Security & Hygiene)","Services",1,"Preference","service","Ensures remote network registry modification service is disabled.","Restores service 'RemoteRegistry' original start mode."],["services.retail_demo.disable","Disable Retail Demo Service (RetailDemo)","Services",1,"Preference","service","Disables store-kiosk retail demo service.","Restores service 'RetailDemo' original start mode."],["services.spooler.disable_print_spooler","Disable Print Spooler Service (No Printer Attached)","Services",2,"Preference","service","Disables spoolsv.exe on dedicated gaming rigs with no local/network printer.","Restores service 'Spooler' original start mode."],["services.bluetooth.disable_bthserv","Disable Bluetooth Support Service (Wired / 2.4 GHz Dongle Only)","Services",2,"Preference","service","Disables Bluetooth stack polling on wired/2.4 GHz dedicated gaming setups.","Restores service 'bthserv' original start mode."],["shell.explorer.show_file_extensions","Show Known File Extensions in File Explorer","Shell",1,"Preference","registry","Shows full extensions (.exe, .ps1, .dll) for power-user clarity and anti-phishing safety.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\HideFileExt from atomic ledger."],["shell.explorer.show_hidden_files","Show Hidden Files and Folders in File Explorer","Shell",1,"Preference","registry","Displays hidden AppData and configuration directories by default.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\Hidden from atomic ledger."],["shell.explorer.launch_to_this_pc","Open File Explorer Directly to 'This PC' (Skip Slow Home/Recent Cloud Feed)","Shell",1,"Preference","registry","Sets LaunchTo=1 so File Explorer opens instantaneously without querying OneDrive/Recent Quick Access.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\LaunchTo from atomic ledger."],["shell.theme.enable_dark_mode","Enable Windows 11 System & App Dark Mode","Shell",1,"Preference","registry","Sets AppsUseLightTheme=0 and SystemUsesLightTheme=0.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\\AppsUseLightTheme from atomic ledger."],["shell.taskbar.enable_end_task","Enable 'End Task' Directly on Taskbar Right-Click","Shell",1,"Preference","registry","Adds instant End Task to Windows 11 taskbar context menu without opening Task Manager.","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings\\TaskbarEndTask from atomic ledger."],["shell.taskbar.hide_taskview_and_chat","Hide Task View Button & Taskbar Search Box Clutter","Shell",1,"Preference","registry","Cleans Taskbar by hiding Task View button (`ShowTaskViewButton=0`).","Restores original Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\ShowTaskViewButton from atomic ledger."],["shell.desktop.zero_menu_show_delay","Reduce Win32 Context Menu Show Delay (MenuShowDelay=0)","Shell",1,"Preference","registry","Removes the 400 ms artificial hover delay before Win32 submenus open.","Restores original Control Panel\\Desktop\\MenuShowDelay from atomic ledger."],["shell.diagnostics.detailed_bsod_and_verbose_boot","Enable Detailed BSOD Stop-Code Parameters & Verbose Boot Status","Shell",1,"Preference","registry","Displays full stop parameters on BSOD and exact service messages on logon/shutdown.","Restores original SYSTEM\\CurrentControlSet\\Control\\CrashControl\\DisplayParameters from atomic ledger."],["security.anticheat.preserve_vanguard_cfg_carveout","Preserve Per-Process CFG on Riot Vanguard (vgc.exe) When Mitigations Are Tuned","Security",1,"Trace-verified","registry","Ensures Control Flow Guard stays explicitly active for vgc.exe so global mitigation profiles never crash Vanguard.","Restores original SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\vgc.exe\\MitigationOptions from atomic ledger."],["security.smartscreen.disable_explorer_check","Disable Windows SmartScreen Reputation Prompts (Tier 3 Security Trade-off)","Security",3,"Preference","registry","Disables SmartScreen cloud reputation checks on downloaded executables.","Restores original SOFTWARE\\Policies\\Microsoft\\Windows\\System\\EnableSmartScreen from atomic ledger."],["uefi.ami.disable_intel_cstates","AMI UEFI Direct Edit: Disable Intel CPU C-States","UEFI",4,"Hardware-gated","uefi nvram","Disables hardware Intel C-states in AMI Aptio V NVRAM for minimum wakeup jitter.","Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS."],["uefi.ami.disable_pcie_aspm_firmware","AMI UEFI Direct Edit: Disable Native PCIe ASPM in Firmware","UEFI",4,"Hardware-gated","uefi nvram","Disables PCIe Active State Power Management at the root-complex firmware level.","Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS."],["uefi.ami.enable_xhci_handoff","AMI UEFI Direct Edit: Enable XHCI Hand-Off","UEFI",4,"Hardware-gated","uefi nvram","Ensures full native OS USB 3.x xHCI controller ownership without legacy BIOS emulation traps.","Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS."],["uefi.ami.disable_ddr5_power_down_mode","AMI UEFI Direct Edit: Disable DDR5 Power Down Mode (Lower Memory Latency)","UEFI",4,"Hardware-gated","uefi nvram","Prevents DRAM ranks from entering power-down exit latency states between accesses.","Re-imports SHA-256 verified pre-write nvram.txt backup or Clear CMOS."]],"plan":["usb.xhci.msi_mode","kernel.irq.gpu_msi_mode","kernel.irq.isolate_gpu_nic_usb_affinity","kernel.bcd.clean_timer_defaults","kernel.mmcss.gaming_profile","power.epp.zero_desktop","power.pcie.disable_aspm","power.nvme.disable_noppme_and_throttle_states","gpu.win11.optimizations_windowed_games","gpu.wddm.enable_hags","gpu.driver.strip_telemetry_and_overlays","gpu.game_mode.enable","usb.power.disable_selective_suspend","input.mouse.disable_enhance_pointer_precision","network.nic.msi_mode","network.mmcss.disable_network_throttling","network.nic.disable_eee_power_saving","storage.ntfs.disable_last_access_and_8dot3","storage.nvme.msi_mode","debloat.ai.disable_copilot_recall_hooks","debloat.oem.block_wpbt_and_peripheral_coinstallers","debloat.shell.disable_cross_device_resume","debloat.telemetry.policies_and_tasks","debloat.consumer_appx_bloat","shell.customization.classic_context_menu_and_clean_taskbar","kernel.mmcss.system_responsiveness_10","kernel.scheduler.win32priority_short_variable_26","kernel.memory.disable_clear_pagefile_shutdown","kernel.crashdump.minidump_only","kernel.fastboot.disable_hiberboot","power.cpu.perfcheck_30ms_hybrid_safe","power.cpu.perfboostpol_100","power.usb.disable_usb3_link_pm","power.usb.hub_selective_suspend_timeout_0","power.nvme.disable_primary_idle_timeout","power.nvme.disable_apst_latency_tolerance","input.accessibility.disable_sticky_filter_toggle_keys","network.ipv6.prefer_ipv4_safe_0x20","network.wu.disable_delivery_optimization_p2p","storage.ssd.ensure_trim_enabled","debloat.privacy.disable_advertising_and_tailored_experiences","debloat.privacy.disable_spotlight_and_lockscreen_ads","debloat.privacy.deny_generative_ai_consent","debloat.edge.split_block_edge_keep_webview2","debloat.edge.disable_startup_boost_and_background","services.wer.disable_error_reporting","services.maps.disable_maps_broker","services.dmwappush.disable_wap_push","services.remote_registry.disable","services.retail_demo.disable","shell.explorer.show_file_extensions","shell.explorer.show_hidden_files","shell.explorer.launch_to_this_pc","shell.theme.enable_dark_mode","shell.taskbar.enable_end_task","shell.taskbar.hide_taskview_and_chat","shell.desktop.zero_menu_show_delay","shell.diagnostics.detailed_bsod_and_verbose_boot","security.anticheat.preserve_vanguard_cfg_carveout"],"findings":[["critical","High-polling mouse shares chipset/busy xHCI 'Intel(R) USB 3.20 eXtensible Host Controller - 1.20 (Z790 PCH Chipset)'","Move your mouse dongle/cable to a rear motherboard USB port routed directly to the CPU."],["warning","Sustained DPC interrupt storm in Wdf01000.sys: 11202 DPC/s (2.67% of a CPU core)","Audit devices backed by Wdf01000.sys (move 4K/8K mouse to dedicated xHCI controller; verify NIC Interrupt Moderation & RSS)."]],"myths":[["HARMFUL","Forcing bcdedit /set useplatformclock true improves hit-reg and lowers input lag."],["HARMFUL","Disabling TCP Window Auto-Tuning reduces ping and fixes bufferbloat."],["PLACEBO","Setting TcpNoDelay=1 and TcpAckFrequency=1 cuts ping in Valorant, CS2, Fortnite, and Apex."],["HARMFUL","Disabling Receive Side Scaling (RSS) frees CPU cores for gaming."],["DESTRUCTIVE","Always delete Xbox Game Bar and force Ultimate Performance / Core Parking 100% on every gaming PC."],["NOISE","Setting Win32PrioritySeparation to magic hex 26/28/2A doubles FPS and eliminates input lag."],["PLACEBO","Cutting Windows from 150 processes to 35 sleeping processes automatically adds massive FPS."],["HARMFUL","Disabling HPET, System Timer, RTC, SMBus, and Composite Bus Enumerator in Device Manager reduces DPC latency."],["HARMFUL","Setting lsass.exe, sihost.exe, and fontdrvhost.exe to Idle CPU priority via IFEO frees CPU for games."],["HARMFUL","Setting Tcpip6\\Parameters\\DisabledComponents = 255 (0xFF) speeds up networking."],["DESTRUCTIVE","Enabling experimental Windows BBR2 congestion control and setting global SvcHostSplitThresholdInKB to total RAM improves gaming."]],"dpc":[["Wdf01000.sys",112022,267.263],["nvlddmkm.sys",256,2.606],["ntoskrnl.exe",246,1.95],["dxgkrnl.sys",69,0.69]],"isr":[["Wdf01000.sys",56076,9.477],["dxgkrnl.sys",160,4.083],["storport.sys",277,0.108]],"seconds":10,"bench":{"timer":500.0,"sleep":[1016.8,1251.4,1505.4,1505.5],"wake":[0.15,0.18,0.25,0.3,17.15],"dram":31.67}};
+const $ = (s, el = document) => el.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k);
+  return n;
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const num = n => n.toLocaleString('en-US');
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const DIRS = [
+  ['oxide-haze', 'Oxide Haze', ['#232836', '#3A404E', '#7C2D32', '#C57B71', '#E2D8C7'], 'The flagship. Moon haze slate under 5% film grain, one oxide accent, and CRT scanlines only inside telemetry cells.'],
+  ['moon-haze', 'Moon Haze', ['#E2D8C7', '#A19D98', '#747883', '#3A404E', '#232836'], 'Daylight first. Bone ground, slate ink, grain and no glow. Calm enough to leave open next to a spreadsheet.'],
+  ['shrine-gate', 'Shrine Gate', ['#10121E', '#2D1827', '#7C2D32', '#C57B71', '#E2D3CE'], 'The console. Obsidian to oxide, an 18 px RGB phosphor triad over the whole canvas, light used only as data.'],
+];
+const TOKEN_VARS = {background: '--bg', surface: '--surface', elevated: '--elevated', hairline: '--hairline', ink_primary: '--ink', ink_secondary: '--ink2', ink_muted: '--muted', accent: '--accent', accent_hot: '--hot', on_accent: '--on-accent', safe: '--safe', caution: '--caution', warning: '--warning', danger: '--danger'};
+const TIER = ['', 'SAFE', 'TRADE-OFF', 'SECURITY', 'EXTREME'];
+const RULES = DATA.rules.map(([id, title, cat, tier, evidence, action, summary, rollback]) => ({id, title, cat, tier, evidence, action, summary, rollback}));
+const byId = Object.fromEntries(RULES.map(r => [r.id, r]));
+const PLAN = DATA.plan.map(id => byId[id]);
+let dir = 'oxide-haze';
+
+/* ---------- theme ---------- */
+function lum(hex) {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+}
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+function setDir(slug) {
+  dir = slug;
+  const t = DATA.themes[slug].tokens;
+  document.documentElement.dataset.dir = slug;
+  for (const [name, v] of Object.entries(TOKEN_VARS)) document.documentElement.style.setProperty(v, t[name]);
+  renderSwitch(); renderDirRows(); renderPalette(); renderWatch();
+  $('#shell-status').textContent = 'Theme ' + slug;
+}
+function renderSwitch() {
+  const box = $('#dir-switch');
+  if (box.children.length === 1) {
+    DIRS.forEach(([slug, label]) => box.append(el('button', {type: 'button', role: 'radio', 'data-slug': slug, text: label, onclick: () => setDir(slug),
+      onkeydown: e => { const i = DIRS.findIndex(d => d[0] === dir); if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = DIRS[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3][0]; setDir(n); box.querySelector(`[data-slug="${n}"]`).focus(); } }})));
+  }
+  for (const b of box.querySelectorAll('button')) {
+    const on = b.dataset.slug === dir;
+    b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1;
+    if (on) { const l = $('.light', box); l.style.width = b.offsetWidth + 'px'; l.style.transform = `translateX(${b.offsetLeft}px)`; }
+  }
+}
+function renderDirRows() {
+  $('#dir-rows').replaceChildren(...DIRS.map(([slug, label, ladder, line]) => el('div', {class: 'row dir-row'},
+    el('h3', {text: label}),
+    el('div', {class: 'ladder', role: 'img', 'aria-label': 'Reference ladder ' + ladder.join(' ')}, ladder.map(h => el('i', {style: 'background:' + h}))),
+    el('p', {class: 'note', text: line}),
+    slug === dir ? el('span', {class: 'note', text: 'Showing'}) : el('button', {class: 'quiet', type: 'button', text: 'Show', onclick: () => setDir(slug)}))));
+}
+function renderPalette() {
+  const theme = DATA.themes[dir], t = theme.tokens;
+  $('#tokens').replaceChildren(...Object.keys(TOKEN_VARS).map(name => el('div', {class: 'token'}, el('i', {style: 'background:' + t[name]}), el('div', {}, el('b', {text: name}), el('span', {text: t[name]})))));
+  const grounds = ['background', 'surface', 'elevated', 'accent'];
+  const inks = ['ink_primary', 'ink_secondary', 'ink_muted', 'accent_hot', 'on_accent', 'safe', 'caution', 'warning', 'danger'];
+  const floor = Object.fromEntries(theme.checks.map(([ink, ground, f]) => [ink + '/' + ground, f]));
+  let worst = 99, count = 0;
+  const rows = inks.map(ink => el('tr', {}, el('th', {scope: 'row', text: ink}), grounds.map(g => {
+    const f = floor[ink + '/' + g];
+    if (!f) return el('td', {}, el('span', {class: 'note', text: 'not paired'}));
+    const r = contrast(t[ink], t[g]); worst = Math.min(worst, r / f); count++;
+    return el('td', {}, el('span', {class: 'pair', style: `background:${t[g]};color:${t[ink]}`, text: `${r.toFixed(2)}:1  ${r >= f ? 'passes' : 'FAILS'} ${f}`}));
+  })));
+  $('#contrast').replaceChildren(el('thead', {}, el('tr', {}, el('th', {text: 'Ink'}), grounds.map(g => el('th', {scope: 'col', text: 'on ' + g})))), el('tbody', {}, rows));
+  $('#contrast-note').textContent = `${count} pairs, all at or above their floor: 4.5:1 for text, 3:1 for muted labels and the hot accent. Pairs marked "not paired" are never drawn, which is why muted ink never sits on the elevated layer. Grain ${Math.round(theme.grain * 100)}%, phosphor triad ${theme.triad || 'off'}${theme.triad ? ' px' : ''}.`;
+}
+
+/* ---------- 5x7 dot readout ---------- */
+const GLYPH = {'0': [5, 14, 17, 19, 21, 25, 17, 14], '1': [5, 4, 12, 4, 4, 4, 4, 14], '2': [5, 14, 17, 1, 2, 4, 8, 31], '3': [5, 31, 2, 4, 2, 1, 17, 14], '4': [5, 2, 6, 10, 18, 31, 2, 2], '5': [5, 31, 16, 30, 1, 1, 17, 14], '6': [5, 6, 8, 16, 30, 17, 17, 14], '7': [5, 31, 1, 2, 4, 8, 8, 8], '8': [5, 14, 17, 17, 14, 17, 17, 14], '9': [5, 14, 17, 17, 15, 1, 2, 12], '.': [1, 0, 0, 0, 0, 0, 0, 1], ',': [2, 0, 0, 0, 0, 0, 1, 2], ' ': [5, 0, 0, 0, 0, 0, 0, 0]};
+const FIELD = 34;
+function dots(svg, text) {
+  const chars = [...text.padStart(6, ' ')];
+  const used = chars.reduce((n, ch) => n + GLYPH[ch][0] + 1, -1);
+  if (!svg.firstChild) {
+    svg.setAttribute('viewBox', `0 0 ${FIELD * 10} 70`);
+    for (let y = 0; y < 7; y++) for (let x = 0; x < FIELD; x++) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', x * 10 + 5); c.setAttribute('cy', y * 10 + 5); c.setAttribute('r', 3.6); svg.append(c);
+    }
+  }
+  const state = new Array(FIELD * 7).fill(0);
+  let col = FIELD - used;
+  for (const ch of chars) {
+    const [w, ...rows] = GLYPH[ch];
+    for (let y = 0; y < 7; y++) for (let x = 0; x < w; x++) state[y * FIELD + col + x] = (rows[y] >> (w - 1 - x) & 1) ? 2 : 1;
+    col += w + 1;
+  }
+  [...svg.children].forEach((c, i) => { c.setAttribute('class', state[i] === 2 ? 'dot on' : 'dot'); c.style.visibility = state[i] ? '' : 'hidden'; });
+}
+const reading = (v, d) => { const [w, f] = v.toFixed(d).split('.'); return num(+w) + (f ? '.' + f : ''); };
+function countTo(svg, from, to, decimals) {
+  if (reduce || from === to) return dots(svg, reading(to, decimals));
+  let step = 0; const steps = 5;
+  const tick = () => { step++; dots(svg, reading(from + (to - from) * step / steps, decimals)); if (step < steps) setTimeout(tick, 110); };
+  tick();
+}
+
+/* ---------- CLI ---------- */
+const sp = (text, cls) => el('span', cls ? {class: cls, text} : {text});
+const pad = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s.padEnd(n);
+const HEAD = (cmd, ctx) => [sp('$ ' + CLI_CMDS.find(c => c[0] === cmd)[2] + '\n', 'd'), sp('\n '), sp('STRATUM', 'b'), sp('  ' + cmd + '  '), sp('[DRY-RUN]', 't1'), sp('  ' + ctx + '\n\n', 'd')];
+const HOST = 'COHENPC · i9-13900K · RTX 4060 Ti';
+const wrap = (text, width, indent) => text.split(' ').reduce((lines, w) => { const last = lines[lines.length - 1]; if ((last + ' ' + w).trim().length > width) lines.push(w); else lines[lines.length - 1] = (last + ' ' + w).trim(); return lines; }, ['']).map(l => indent + l + '\n').join('');
+const termOut = () => $('#term');
+let cliJob = 0, piped = false;
+function planTable(rules) {
+  const out = [sp(' ' + pad('Rule', 42) + pad('Category', 11) + pad('Risk', 11) + pad('Evidence', 16) + 'Action\n', 'd'), sp(' ' + '─'.repeat(98) + '\n', 'd')];
+  for (const r of rules) out.push(sp(' ' + pad(r.id, 42)), sp(pad(r.cat, 11), 'd'), sp(pad(TIER[r.tier], 11), 't' + r.tier), sp(pad(r.evidence, 16), 'd'), sp(pad(r.action, 18) + '\n', 'd'));
+  return out;
+}
+const CLI = {
+  plan() {
+    const sev = {critical: ['CRITICAL', 't4'], warning: ['WARNING ', 't3']};
+    const findings = DATA.findings.flatMap(([s, title, action]) => [sp(' '), sp(sev[s][0], sev[s][1]), sp('  ' + title + '\n'), sp(wrap(action, 86, '           '), 'd')]);
+    return [...HEAD('plan', HOST + ' · New PGOS · up to tier 2'), ...findings, sp('\n'), ...planTable(PLAN.slice(0, 12)), sp(` ${PLAN.length - 12} more rules\n\n`, 'd'), sp(` ${PLAN.length} rules accepted, 0 blocked. Restart needed. Rehearse with `), sp('stratum apply --dry-run', 'hot'), sp('.\n')];
+  },
+  apply(job) {
+    const out = termOut(), bar = el('span');
+    out.replaceChildren(...HEAD('apply', HOST + ' · 59 rules'), sp(' '), bar, sp('\n'));
+    const total = PLAN.length, width = 40;
+    const draw = n => {
+      const done = Math.round(width * n / total);
+      bar.replaceChildren(sp('━'.repeat(done), 'hot'), sp('─'.repeat(width - done), 'd'), sp(`  ${n}/${total}  `), sp(n < total ? PLAN[Math.min(n, total - 1)].id : 'done', 'd'));
+    };
+    const finish = () => out.append(sp('\n Dry run complete: 59 rules, 87 actions walked, nothing written. The ledger is untouched.\n'));
+    if (reduce) { draw(total); return finish(); }
+    let n = 0;
+    const tick = () => { if (job !== cliJob) return; draw(n); if (n++ < total) setTimeout(tick, 28); else finish(); };
+    tick();
+  },
+  bench() {
+    const b = DATA.bench, row = (label, v, max, unit) => { const w = Math.max(1, Math.round(44 * v / max)); return [sp(' ' + pad(label, 7)), sp('█'.repeat(w), 'hot'), sp(' '.repeat(46 - w) + v.toFixed(unit === 'µs' && v < 100 ? 2 : 1).padStart(9) + ' ' + unit + '\n', 'd')]; };
+    const names = ['p50', 'mean', 'p99', 'max'], wn = ['p50', 'mean', 'p99', 'p99.9', 'max'];
+    return [...HEAD('bench', 'COHENPC · windows-x86_64 · full run'), sp(' '), sp('━'.repeat(28), 'hot'), sp('  3/3  done\n\n'),
+      sp(' Kernel timer resolution  '), sp(b.timer.toFixed(1) + ' µs\n', 'b'), sp(' DRAM random access       '), sp(b.dram.toFixed(2) + ' ns/hop', 'b'), sp(' over 64 MiB, 2,000,000 hops\n\n', 'd'),
+      sp(' Sleep(1 ms) precision\n'), ...b.sleep.flatMap((v, i) => row(names[i], v, b.sleep[3], 'µs')),
+      sp('\n Scheduler wakeup\n'), ...b.wake.flatMap((v, i) => row(wn[i], v, b.wake[4], 'µs')),
+      sp('\n Benchmark complete. Nothing was changed.\n')];
+  },
+  myths() {
+    const cls = {HARMFUL: 't4', DESTRUCTIVE: 't4', PLACEBO: 't2', NOISE: 'd'};
+    return [...HEAD('myths', '11 tweaks Stratum refuses to ship'), sp(' ' + pad('Verdict', 13) + 'Popular claim\n', 'd'), sp(' ' + '─'.repeat(98) + '\n', 'd'), ...DATA.myths.flatMap(([v, claim]) => [sp(' '), sp(pad(v, 13), cls[v]), sp(pad(claim, 86) + '\n')])];
+  },
+  theme() {
+    const t = DATA.themes[dir].tokens;
+    return [...HEAD('theme', dir), ...Object.keys(TOKEN_VARS).flatMap(name => [sp(' '), el('span', {style: `background:${t[name]}`, text: '    '}), sp('  ' + pad(name, 15)), sp(t[name] + '\n', 'd')]), sp('\n Saved in stratum-theme.toml. The watch TUI and the native shell follow it.\n')];
+  },
+};
+const JSON_OUT = {
+  plan: () => JSON.stringify({path: 'new_pgos', fingerprint_hostname: 'COHENPC', ordered_rule_ids: DATA.plan.slice(0, 6).concat('…'), blocked_rules: [], requires_reboot: true, cbs_servicing_intact: true}, null, 2),
+  apply: () => JSON.stringify({dry_run: true, rules_processed: 59, actions_recorded: 87}, null, 2),
+  bench: () => JSON.stringify({timer_jitter: {os_timer_resolution_us: DATA.bench.timer, p50_us: DATA.bench.sleep[0]}, scheduler_wakeup: {p50_us: DATA.bench.wake[0], p99_us: DATA.bench.wake[2]}, memory_latency: {ns_per_hop: DATA.bench.dram}}, null, 2),
+  myths: () => JSON.stringify(DATA.myths.slice(0, 2).map(([verdict, popular_claim]) => ({verdict, popular_claim})), null, 2) + '\n… 9 more',
+  theme: () => JSON.stringify({theme: dir, palette: DATA.themes[dir].tokens}, null, 2),
+};
+const CLI_CMDS = [['plan', 'stratum plan', 'stratum plan --fingerprint cohenpc-fingerprint.json --probe cohenpc-capture-10s.json --max-tier 2 --out plan.json'], ['apply', 'stratum apply --dry-run', 'stratum apply --plan plan.json --dry-run'], ['bench', 'stratum bench', 'stratum bench'], ['myths', 'stratum myths', 'stratum myths'], ['theme', 'stratum theme show', 'stratum theme show']];
+let cliCmd = 'plan';
+function runCli(cmd) {
+  cliCmd = cmd; const job = ++cliJob, out = termOut();
+  if (piped) out.replaceChildren(sp(`$ ${CLI_CMDS.find(c => c[0] === cmd)[2]} | cat\n`, 'd'), sp(JSON_OUT[cmd]()));
+  else if (cmd === 'apply') CLI.apply(job);
+  else out.replaceChildren(...CLI[cmd]());
+  out.scrollTop = 0;
+  for (const b of $('#cli-tools').querySelectorAll('[data-cmd]')) b.setAttribute('aria-pressed', b.dataset.cmd === cmd);
+}
+function initCli() {
+  $('#cli-tools').append(...CLI_CMDS.map(([cmd, label]) => el('button', {class: 'chip', type: 'button', 'data-cmd': cmd, text: label, onclick: () => runCli(cmd)})),
+    el('button', {class: 'quiet', type: 'button', id: 'pipe', 'aria-pressed': 'false', text: 'Pipe to JSON', style: 'margin-left:auto', onclick: e => { piped = !piped; e.currentTarget.setAttribute('aria-pressed', piped); e.currentTarget.textContent = piped ? 'Piped: pure JSON' : 'Pipe to JSON'; runCli(cliCmd); }}));
+  runCli('plan');
+}
+
+/* ---------- watch TUI ---------- */
+const W = {focus: 3, row: 0, tier: 0, mode: 'catalog', drill: false, msg: '', samples: [], stream: [], timer: 0};
+function braille(values, width, height) {
+  const max = Math.max(...values, 1e-9), cols = width * 2, rows = height * 4, bits = [[1, 8], [2, 16], [4, 32], [64, 128]];
+  const vals = values.slice(-cols), off = cols - vals.length, lines = [];
+  for (let r = 0; r < height; r++) {
+    let line = '';
+    for (let c = 0; c < width; c++) {
+      let code = 0;
+      for (let dx = 0; dx < 2; dx++) { const v = vals[c * 2 + dx - off]; if (v == null) continue; const h = Math.max(1, Math.round(v / max * rows)); for (let dy = 0; dy < 4; dy++) if (rows - (r * 4 + dy) <= h) code |= bits[dy][dx]; }
+      line += String.fromCharCode(0x2800 + code);
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function sample() {
+  const p50 = 0.13 + Math.random() * 0.05, p99 = 0.21 + Math.random() * 0.09 + (Math.random() > .92 ? .2 : 0);
+  W.samples.push(p99); if (W.samples.length > 80) W.samples.shift();
+  W.stream.unshift(`${new Date().toTimeString().slice(0, 8)} p50 ${p50.toFixed(2)} p99 ${p99.toFixed(2)} µs`); W.stream.length = Math.min(W.stream.length, 7);
+}
+function watchRows() {
+  if (W.mode === 'myths') return DATA.myths.map(([v, claim]) => ({a: claim, b: 'myth', c: v, t: v === 'PLACEBO' ? 2 : v === 'NOISE' ? 0 : 4}));
+  const list = (W.mode === 'plan' ? PLAN : RULES).filter(r => !W.tier || r.tier === W.tier);
+  return list.map(r => ({a: r.id, b: r.cat, c: TIER[r.tier], t: r.tier, rule: r}));
+}
+function renderWatch() {
+  if (!W.samples.length) { for (let i = 0; i < 60; i++) sample(); W.stream = ['finding DIAG_DPC_STORM', 'finding DIAG_USB_HIGH_POLL_CONTENTION', ...W.stream].slice(0, 7); }
+  $('#watch-theme').textContent = 'theme ' + dir;
+  for (const f of document.querySelectorAll('.watch fieldset')) f.classList.toggle('focus', +f.dataset.p === W.focus);
+  $('#w1').replaceChildren(sp('13th Gen Intel(R) Core(TM) i9-13900K\n24 cores, 32 threads, Intel hybrid P+E\n\n'), sp('P ' + '■'.repeat(16), 'hot'), sp('  0-15   game\n'), sp('E ' + '□'.repeat(16), 'd'), sp('  16-31  background\n\n'), sp('GPU  RTX 4060 Ti, MSI on, ReBAR on\nUSB  2 xHCI, 1 with a high-polling HID\nUEFI Secure Boot on, HVCI off', 'd'));
+  const secs = DATA.seconds, maxMs = DATA.dpc[0][2];
+  const line = (kind, [name, count, ms]) => [sp(`${kind} ${pad(name, 14)}`), sp(pad('█'.repeat(Math.max(1, Math.round(18 * ms / maxMs))), 19), 'hot'), sp(`${num(Math.round(count / secs)).padStart(7)}/s ${ms.toFixed(2).padStart(8)} ms\n`, 'd')];
+  $('#w2').replaceChildren(sp(`wakeup p99 ${W.samples.at(-1).toFixed(2)} µs   simulated stream\n`), el('span', {class: 'spark', text: braille(W.samples, 40, 3).join('\n') + '\n'}), ...DATA.dpc.slice(0, 3).flatMap(d => line('DPC', d)), ...DATA.isr.slice(0, 2).flatMap(d => line('ISR', d)), sp('kernel timer 500.0 µs   DRAM 31.67 ns/hop', 'd'));
+  const rows = watchRows(); W.row = Math.max(0, Math.min(W.row, rows.length - 1));
+  $('#w3-title').textContent = W.mode === 'myths' ? '[3] Myths (11)' : W.mode === 'plan' ? `[3] Plan (${rows.length} Rules)` : `[3] Catalog (${rows.length}${W.tier ? ' Tier ' + W.tier : ''} Rules)`.replace('(93 Rules)', '(93 Rules)');
+  const box = $('#w3');
+  if (W.drill && rows[W.row]?.rule) {
+    const r = rows[W.row].rule;
+    box.replaceChildren(el('pre', {style: 'white-space:pre-wrap'}, sp(r.id + '\n', 'b'), sp(TIER[r.tier], 't' + r.tier), sp(`  ${r.cat}  ${r.evidence}\n\n`, 'd'), sp(r.summary + '\n\n'), sp('Changes   ' + r.action + '\nRollback  ' + r.rollback + '\n\nEsc to go back', 'd')));
+  } else {
+    const top = Math.max(0, Math.min(W.row - 4, rows.length - 9));
+    box.replaceChildren(...rows.slice(top, top + 9).map((r, i) => el('button', {type: 'button', class: 'wrow' + (top + i === W.row ? ' sel' : ''), tabindex: -1, onclick: () => { W.focus = 3; W.drill = W.row === top + i && !!r.rule; W.row = top + i; renderWatch(); }}, sp(r.a), sp(r.b, 'd'), sp(r.c, r.t ? 't' + r.t : 'd'))));
+  }
+  $('#w4').replaceChildren(sp('Ledger empty: no live apply recorded\n', 'd'), sp('─'.repeat(38) + '\n', 'd'), sp(W.stream.join('\n')));
+}
+function watchCommand(text) {
+  const [cmd, arg] = text.trim().replace(/^:/, '').split(/\s+/);
+  if (cmd === 'plan' || cmd === 'myths' || cmd === 'catalog') { W.mode = cmd; W.row = 0; W.drill = false; W.focus = 3; }
+  else if (cmd === 'theme' && DATA.themes[arg]) setDir(arg);
+  else if (cmd === 'q' || cmd === 'quit') $('#watch-box').blur();
+  renderWatch();
+}
+function watchKey(e) {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') { watchCommand(e.target.value); e.target.value = ''; $('#watch-box').focus(); } else if (e.key === 'Escape') { e.target.value = ''; $('#watch-box').focus(); } return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key, rows = watchRows();
+  if ('1234'.includes(k)) W.focus = +k;
+  else if (k === 'j' || k === 'ArrowDown') { W.row = Math.min(W.row + 1, rows.length - 1); W.focus = 3; }
+  else if (k === 'k' || k === 'ArrowUp') { W.row = Math.max(W.row - 1, 0); W.focus = 3; }
+  else if (k === 'Enter') W.drill = !W.drill;
+  else if (k === 'Escape' || k === 'q') { if (W.drill) W.drill = false; else return $('#watch-box').blur(); }
+  else if (k === 't') return setDir(DIRS[(DIRS.findIndex(d => d[0] === dir) + 1) % 3][0]);
+  else if (k === 'f') { W.tier = (W.tier + 1) % 5; W.row = 0; W.mode = W.mode === 'myths' ? 'catalog' : W.mode; }
+  else if (k === ':') { e.preventDefault(); return $('#watch-cmd').focus(); }
+  else return;
+  e.preventDefault(); renderWatch();
+}
+function initWatch() {
+  const box = $('#watch-box'), key = k => () => { box.focus(); watchKey({key: k, target: box, preventDefault() {}}); };
+  $('#watch-foot').append(...[['1-4', 'panel', '2'], ['j', 'down', 'j'], ['k', 'up', 'k'], ['Enter', 'open', 'Enter'], ['t', 'theme', 't'], ['f', 'tier', 'f']].map(([k, what, send]) => el('button', {type: 'button', onclick: key(send)}, el('kbd', {text: k}), ' ' + what)),
+    el('span', {text: ':', 'aria-hidden': 'true'}), el('input', {id: 'watch-cmd', type: 'text', 'aria-label': 'Watch command', placeholder: 'plan, myths, catalog, theme shrine-gate, q', autocomplete: 'off', spellcheck: 'false'}));
+  box.addEventListener('keydown', watchKey);
+  // Live samples only while the monitor has focus: no unprompted motion.
+  box.addEventListener('focusin', () => { if (!reduce && !W.timer) W.timer = setInterval(() => { sample(); renderWatch(); }, 700); });
+  box.addEventListener('focusout', e => { if (!box.contains(e.relatedTarget)) { clearInterval(W.timer); W.timer = 0; } });
+  for (const f of box.querySelectorAll('fieldset')) f.addEventListener('click', () => { W.focus = +f.dataset.p; renderWatch(); });
+}
+
+/* ---------- native shell ---------- */
+const G = {view: 0, path: 0, preview: false, verified: false, metric: 1, shown: 11202, scrub: 59, ledger: 21, tierFilter: 0, rule: RULES[0].id, typed: '', unlocked: false};
+const VIEWS = ['Home', 'Telemetry', 'Matrix', 'Ledger'];
+const METRICS = [['Kernel timer', DATA.bench.timer, 1, 'µs', 'Kernel timer resolution', 'COHENPC reference benchmark', false], ['DPC rate', Math.floor(DATA.dpc[0][1] / DATA.seconds), 0, 'DPC/s', 'Wdf01000.sys DPC rate', 'COHENPC reference capture, 10 s', true], ['DRAM latency', DATA.bench.dram, 2, 'ns/hop', 'DRAM latency, 64 MiB random walk', 'COHENPC reference benchmark', false]];
+const WAKE = Array.from({length: 60}, (_, i) => 0.2 + ((i * 37) % 11) / 90 + (i % 17 === 0 ? .22 : 0));
+function scrubBars(values, picked, onPick, label) {
+  const max = Math.max(...values), box = el('div', {class: 'bars', tabindex: 0, role: 'slider', 'aria-label': label, 'aria-valuemin': 1, 'aria-valuemax': values.length, 'aria-valuenow': picked + 1});
+  const paint = () => [...box.children].forEach((b, i) => { b.className = i === picked ? 'pick' : i < picked ? 'lit' : ''; b.style.setProperty('--heat', Math.round(100 - Math.min(100, (picked - i) / values.length * 100)) + '%'); });
+  values.forEach(v => box.append(el('i', {style: `height:${Math.max(4, v / max * 100)}%`})));
+  const at = x => { const r = box.getBoundingClientRect(); return Math.max(0, Math.min(values.length - 1, Math.floor((x - r.left) / r.width * values.length))); };
+  const move = e => { const i = at(e.clientX); if (i !== picked) { picked = i; box.setAttribute('aria-valuenow', i + 1); paint(); onPick(i); } };
+  box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) move(e); });
+  box.addEventListener('pointerdown', move);
+  box.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation(); picked = Math.max(0, Math.min(values.length - 1, picked + d)); box.setAttribute('aria-valuenow', picked + 1); paint(); onPick(picked); });
+  paint(); return box;
+}
+function holdButton(label, enabled, onDone) {
+  const fill = el('i'), b = el('button', {class: 'hold', type: 'button'}, fill, el('span', {text: label}));
+  if (!enabled) { b.disabled = true; return b; }
+  let p = 0, held = false, last = 0, raf = 0, fired = false;
+  const frame = now => {
+    const dt = Math.min(.1, (now - last) / 1000); last = now;
+    p = held && !fired ? Math.min(1, p + dt / 1.2) : Math.max(0, p - dt * 2 / 1.2);   // fills in 1.2 s, drains at twice that
+    fill.style.transform = `scaleX(${p})`;
+    if (p >= 1 && !fired) { fired = true; held = false; onDone(); return; }
+    raf = p > 0 || held ? requestAnimationFrame(frame) : 0;
+  };
+  const start = () => { if (fired) return; held = true; if (reduce) { fired = true; return onDone(); } if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } };
+  const stop = () => { held = false; };
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); start(); });
+  for (const ev of ['pointerup', 'pointercancel', 'blur']) b.addEventListener(ev, stop);
+  b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(); } if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); });
+  b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') stop(); });
+  return b;
+}
+const kv = (k, v, mono) => el('div', {class: 'kv'}, el('span', {text: k}), el('span', {class: mono ? 'mono' : '', text: v}));
+function viewHome() {
+  if (G.preview) {
+    const table = el('div', {class: 'term', style: 'min-height:0;padding:0;background:none'}, ...planTable(PLAN.slice(0, 9)), sp(` ${PLAN.length - 9} more rules`, 'd'));
+    const result = el('span', {class: 'note', style: G.verified ? 'color:var(--safe)' : '', text: G.verified ? 'Verified: 59 rules, 87 actions, nothing written.' : 'Walks every action and records nothing.'});
+    return el('div', {}, el('div', {style: 'display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap'}, el('h3', {style: 'font-size:30px;font-weight:500', text: 'Plan preview'}), el('button', {class: 'quiet', type: 'button', text: 'Back', onclick: () => { G.preview = false; renderShell(); }})),
+      el('p', {class: 'note', style: 'margin:4px 0 20px', text: '59 accepted, 0 blocked. New PGOS, ceiling TRADE-OFF. Restart needed.'}), el('div', {class: 'scroll-x'}, table),
+      el('div', {style: 'display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:24px'}, el('button', {class: 'primary', type: 'button', id: 'shell-primary', text: 'Verify Dry-Run', onclick: () => { G.verified = true; renderShell(); $('#shell-status').textContent = 'Dry run verified: 59 rules'; }}), result));
+  }
+  const opts = [['New PGOS', 'Stratum picks only the rules this hardware and trace justify.'], ['OG Classic', 'You pick every rule by hand in the Matrix.']];
+  const picker = el('div', {class: 'picker', role: 'radiogroup', 'aria-label': 'Optimization path'}, el('span', {class: 'pill', style: `transform:translateY(${G.path * 64}px)`}),
+    opts.map(([name, line], i) => el('button', {type: 'button', role: 'radio', 'aria-checked': G.path === i, onclick: e => { G.path = i; const p = e.currentTarget.parentNode; $('.pill', p).style.transform = `translateY(${i * 64}px)`; [...p.querySelectorAll('button')].forEach((b, j) => b.setAttribute('aria-checked', j === i)); $('#home-rules').textContent = i ? 'None picked yet' : '59 across 10 categories'; }}, el('span', {class: 'well'}), el('span', {}, el('b', {text: name}), el('small', {text: line})))));
+  return el('div', {class: 'calm'}, el('h3', {text: 'i9-13900K  ·  RTX 4060 Ti'}), el('p', {class: 'note', text: 'COHENPC, Intel hybrid P+E, 32 logical processors'}),
+    el('div', {class: 'finding'}, el('i'), el('div', {}, el('p', {text: DATA.findings[1][1]}), el('p', {class: 'note', text: '1 more finding in Telemetry.'}))), picker,
+    el('div', {class: 'rows', style: 'margin-top:18px;border-top:0'}, el('div', {class: 'kv'}, el('span', {text: 'Rules in this plan'}), el('span', {id: 'home-rules', text: G.path ? 'None picked yet' : '59 across 10 categories'})), kv('Restart', 'Needed after apply'), kv('Windows servicing', 'Stays intact')),
+    el('div', {style: 'display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:26px'}, el('button', {class: 'primary', type: 'button', id: 'shell-primary', text: 'Compile & Preview Plan', onclick: () => { G.preview = true; G.verified = false; renderShell(); }}), el('span', {class: 'note', text: 'Dry run. Nothing on this machine changes.'})));
+}
+function viewTelemetry() {
+  const m = METRICS[G.metric], svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('role', 'img');
+  const screen = el('div', {class: 'screen' + (m[6] ? ' alarm' : '')}, svg, el('span', {class: 'unit', text: m[3]}));
+  const label = el('p', {style: 'margin:14px 0 0', text: m[4]}), source = el('p', {class: 'note', text: m[5]});
+  dots(svg, reading(G.shown, m[2]));
+  const seg = el('div', {class: 'seg', role: 'tablist', 'aria-label': 'Metric'}, el('span', {class: 'light'}), METRICS.map((mm, i) => el('button', {type: 'button', role: 'tab', 'aria-selected': i === G.metric, text: mm[0], onclick: () => {
+    const from = G.shown; G.metric = i; G.shown = mm[1];
+    screen.classList.toggle('alarm', mm[6]); $('.unit', screen).textContent = mm[3]; label.textContent = mm[4]; source.textContent = mm[5];
+    countTo(svg, from, mm[1], mm[2]); place();
+  }})));
+  const place = () => { const b = seg.querySelectorAll('button'); b.forEach((x, i) => x.setAttribute('aria-selected', i === G.metric)); const on = b[G.metric], l = $('.light', seg); l.style.width = on.offsetWidth + 'px'; l.style.transform = `translateX(${on.offsetLeft}px)`; };
+  requestAnimationFrame(place);
+  const read = el('p', {class: 'mono', style: 'font-size:13px;margin-top:8px'});
+  const say = i => read.textContent = `Sample ${i + 1} of 60    p50 ${(WAKE[i] * .62).toFixed(2)} µs    p99 ${WAKE[i].toFixed(2)} µs`;
+  say(G.scrub);
+  const maxD = DATA.dpc[0][2], maxI = DATA.isr[0][2];
+  const hbar = ([name, , ms], max, alarm) => el('div', {class: 'hbar'}, el('span', {text: name}), el('span', {class: 'track'}, el('i', {class: alarm ? 'alarm' : '', style: `width:${ms / max * 100}%`})), el('span', {text: ms.toFixed(2) + ' ms'}));
+  return el('div', {class: 'cols'},
+    el('div', {}, seg, el('div', {class: 'instrument crt', style: 'margin-top:14px'}, screen), label, source,
+      el('h3', {style: 'margin:28px 0 14px', text: 'Scheduler wakeup'}), scrubBars(WAKE, G.scrub, i => { G.scrub = i; say(i); }, 'Wakeup sample'), read, el('p', {class: 'note', text: 'Hover or drag to scrub. Arrow keys when focused. Samples here are simulated around the measured 0.15 µs p50.'})),
+    el('div', {}, el('h3', {style: 'margin-bottom:6px', text: 'DPC time by driver, 10 s'}), DATA.dpc.slice(0, 4).map((d, i) => hbar(d, maxD, i === 0)), el('p', {class: 'note', text: `Wdf01000.sys fired ${num(DATA.dpc[0][1])} DPCs, ${num(Math.floor(DATA.dpc[0][1] / DATA.seconds))} per second.`}),
+      el('h3', {style: 'margin:24px 0 6px', text: 'ISR time by driver'}), DATA.isr.slice(0, 3).map(d => hbar(d, maxI)),
+      el('h3', {style: 'margin:24px 0 2px', text: 'CPU Sets'}), kv('P-cores, games', 'CPU Sets 0-15', true), el('div', {class: 'lane'}, Array.from({length: 16}, () => el('i'))), kv('E-cores, background', 'CPU Sets 16-31', true), el('div', {class: 'lane e'}, Array.from({length: 16}, () => el('i')))));
+}
+function viewMatrix() {
+  const list = RULES.filter(r => !G.tierFilter || r.tier === G.tierFilter);
+  if (!list.some(r => r.id === G.rule)) G.rule = list[0].id;
+  const r = byId[G.rule], detail = el('div', {});
+  const filters = el('div', {class: 'tools'}, ['All', 'Tier 1', 'Tier 2', 'Tier 3', 'Tier 4'].map((t, i) => el('button', {class: 'chip', style: 'font-family:var(--sans)', type: 'button', 'aria-pressed': G.tierFilter === i, text: t, onclick: () => { G.tierFilter = i; renderShell(); }})), el('span', {class: 'note', style: 'margin-left:auto', text: `${list.length} rules`}));
+  const rows = el('div', {class: 'mlist', role: 'listbox', 'aria-label': 'Rules'}, list.map(x => el('button', {class: 'mrow', type: 'button', role: 'option', 'aria-selected': x.id === G.rule, onclick: () => { G.rule = x.id; renderShell(); }}, el('span', {text: x.title}), el('span', {text: x.cat}), el('span', {class: 't' + x.tier, text: TIER[x.tier]}))));
+  detail.append(el('h3', {style: 'font-size:22px;font-weight:500;line-height:1.2', text: r.title}), el('p', {class: 'mono note', style: 'font-size:13px', text: r.id}),
+    el('p', {style: 'margin:8px 0 12px'}, el('span', {class: 'mono t' + r.tier, style: 'font-size:13px', text: TIER[r.tier]}), el('span', {class: 'note', text: `  Tier ${r.tier}, ${r.cat}, ${r.evidence}`})),
+    el('p', {text: r.summary}), el('div', {style: 'margin-top:12px'}, kv('Changes', r.action, true), kv('Plan', DATA.plan.includes(r.id) ? 'In this plan' : r.tier > 2 ? 'Above the TRADE-OFF ceiling' : 'Not in this plan')), el('p', {class: 'note', style: 'margin-top:10px', text: 'Rollback: ' + r.rollback}));
+  if (r.tier === 4) {
+    const gate = el('div', {style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px'});
+    const draw = () => {
+      if (G.unlocked) return gate.replaceChildren(el('span', {style: 'color:var(--danger)', text: 'Tier 4 unlocked until you lock it or close Stratum.'}), el('button', {class: 'quiet', type: 'button', text: 'Lock Tier 4', onclick: () => { G.unlocked = false; G.typed = ''; draw(); }}));
+      const input = el('input', {class: 'field', type: 'text', placeholder: 'Type CONFIRM-TIER4', 'aria-label': 'Type CONFIRM-TIER4 to enable the hold', value: G.typed, autocomplete: 'off', spellcheck: 'false', oninput: e => { const was = G.typed === 'CONFIRM-TIER4'; G.typed = e.target.value.trim(); if (was !== (G.typed === 'CONFIRM-TIER4')) { draw(); const f = $('.field', gate); f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }});
+      gate.replaceChildren(input, holdButton('Hold to unlock Tier 4', G.typed === 'CONFIRM-TIER4', () => { G.unlocked = true; draw(); }), el('span', {class: 'note', text: G.typed === 'CONFIRM-TIER4' ? 'Hold for 1.2 seconds. Releasing early drains it.' : 'Tier 4 can break boot or anti-cheat. Type the token, then hold.'}));
+    };
+    draw(); detail.append(gate);
+  }
+  return el('div', {}, filters, el('div', {class: 'cols'}, rows, detail));
+}
+function viewLedger() {
+  const counts = PLAN.map(r => r.action.split(', ').reduce((n, part) => n + (+(part.match(/x(\d+)$/) || [0, 1])[1]), 0));
+  const detail = el('div', {}), show = i => { const r = PLAN[i]; detail.replaceChildren(el('p', {style: 'margin:14px 0 6px'}, el('span', {class: 'mono', text: r.id + '  '}), el('span', {class: 'mono t' + r.tier, style: 'font-size:13px', text: TIER[r.tier]})), kv('Position', `${i + 1} of ${PLAN.length}`, true), kv('Entries', r.action, true), el('p', {class: 'note', style: 'margin-top:10px', text: r.rollback})); };
+  show(G.ledger);
+  const out = el('p', {class: 'note', style: 'margin-top:10px', text: 'Rollback walks the ledger in strict reverse order. Preview shows the steps and changes nothing.'});
+  return el('div', {style: 'max-width:820px'}, el('h3', {style: 'font-size:30px;font-weight:500', text: 'Ledger'}), el('p', {class: 'note', style: 'margin-bottom:22px', text: 'No ledger at stratum-ledger.json yet. Dry runs never write one. This is what the current plan would record.'}),
+    scrubBars(counts, G.ledger, i => { G.ledger = i; show(i); }, 'Ledger position'), detail,
+    el('h3', {style: 'margin:26px 0 10px', text: 'Rollback'}), el('button', {class: 'quiet', type: 'button', text: 'Preview Rollback', onclick: () => { out.textContent = '0 entries would be reverted: the ledger is empty.'; }}), out);
+}
+function renderShell() {
+  const tabs = $('#shell-tabs');
+  tabs.replaceChildren(...VIEWS.map((v, i) => el('button', {type: 'button', role: 'tab', 'aria-selected': i === G.view, tabindex: i === G.view ? 0 : -1, onclick: () => goView(i)}, el('kbd', {text: i + 1}), v)));
+  $('#shell-body').replaceChildren([viewHome, viewTelemetry, viewMatrix, viewLedger][G.view]());
+  const sel = $('#shell-body [aria-selected="true"].mrow'); if (sel) sel.scrollIntoView({block: 'nearest'});
+}
+function goView(i) { G.view = i; if (i) G.preview = false; renderShell(); }
+function shellKey(e) {
+  if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ('1234'.includes(e.key)) { goView(+e.key - 1); $('#shell-tabs [aria-selected="true"]').focus(); }
+  else if (e.key === 'Escape') { if (G.preview) { G.preview = false; renderShell(); } else if (G.view) goView(0); }
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') $('#shell-primary')?.click();
+  else return;
+  e.preventDefault();
+}
+
+/* ---------- command palette ---------- */
+const P = {scope: 0, cursor: 0, hits: [], last: null};
+const SCOPES = [['All', null], ['/ Commands', 'command'], ['@ Rules', 'rule'], ['Myths', 'myth'], ['> Paths and themes', 'setting'], ['! Ledger', 'ledger']];
+const PREFIX = {'/': 1, '@': 2, '>': 4, '!': 5};
+const jump = id => () => document.getElementById(id).scrollIntoView();
+const shell = i => () => { goView(i); jump('gui')(); };
+const ITEMS = [
+  ['command', 'Compile and preview plan', 'Solve a plan for this hardware', 'Enter', () => { G.view = 0; G.preview = true; G.verified = false; renderShell(); jump('gui')(); }],
+  ['command', 'Run stratum plan', 'Guided output in the terminal', 'Enter', () => { runCli('plan'); jump('cli')(); }],
+  ['command', 'Run stratum apply --dry-run', 'Walk the plan without touching the host', 'Enter', () => { jump('cli')(); runCli('apply'); }],
+  ['command', 'Run stratum bench', 'Timer, scheduler wakeup and DRAM latency', 'Enter', () => { runCli('bench'); jump('cli')(); }],
+  ['command', 'Go to Home', 'One recommended action', '1', shell(0)], ['command', 'Go to Telemetry', 'Kernel timer, DPC/ISR, CPU Sets', '2', shell(1)],
+  ['command', 'Go to Matrix', 'Every rule, by tier and category', '3', shell(2)], ['command', 'Open stratum watch', 'The full-screen monitor', 'Enter', () => { jump('watch')(); $('#watch-box').focus({preventScroll: true}); }],
+  ['setting', 'Path: New PGOS', 'Stratum picks rules from the trace', 'Enter', () => { G.path = 0; shell(0)(); }], ['setting', 'Path: OG Classic', 'You pick every rule in the Matrix', 'Enter', () => { G.path = 1; shell(0)(); }],
+  ['setting', 'Next theme', 'Cycle Oxide Haze, Moon Haze, Shrine Gate', 'F2', () => setDir(DIRS[(DIRS.findIndex(d => d[0] === dir) + 1) % 3][0])],
+  ...DIRS.map(([slug, label]) => ['setting', 'Theme: ' + label, 'Saved to the shared skin file as ' + slug, 'Enter', () => setDir(slug)]),
+  ['ledger', 'Open ledger timeline', 'Scrub through recorded actions', '4', shell(3)], ['ledger', 'Preview rollback', 'Dry-run revert of every active ledger entry', 'Enter', shell(3)],
+  ...RULES.map(r => ['rule', r.title, `${r.id}  ${r.cat}  ${TIER[r.tier]}`, 'Enter', () => { G.tierFilter = 0; G.rule = r.id; shell(2)(); }, r.tier]),
+  ...DATA.myths.map(([v, claim]) => ['myth', claim, 'myth  ' + v, 'Enter', () => { runCli('myths'); jump('cli')(); }]),
+];
+function fuzzy(needle, hay) {
+  if (!needle) return 0;
+  const h = hay.toLowerCase(), run = needle.trim().toLowerCase(), hit = h.indexOf(run);
+  if (hit >= 0) return run.length * 5 + (hit === 0 || !/[a-z0-9]/.test(h[hit - 1]) ? 3 : 0);   // a whole run wins outright
+  let score = 0, at = 0, last = -2;
+  for (const ch of needle.toLowerCase()) { if (ch === ' ') continue; const f = h.indexOf(ch, at); if (f < 0) return null; score += 1 + (f === last + 1 ? 4 : 0) + (f === 0 || !/[a-z0-9]/.test(h[f - 1]) ? 3 : 0) - Math.floor(Math.min(6, f - at) / 3); last = f; at = f + 1; }
+  return score;
+}
+function renderPal() {
+  const raw = $('#pal-input').value.trimStart(), pre = PREFIX[raw[0]], text = pre ? raw.slice(1).trim() : raw.trim();
+  const scope = pre ?? P.scope, kind = SCOPES[scope][1], floor = text.replace(/\s/g, '').length * 3;
+  const ok = s => s != null && s >= floor ? s : null;
+  P.hits = ITEMS.map((item, i) => { if (kind && item[0] !== kind) return null; const a = ok(fuzzy(text, item[1])), b = ok(fuzzy(text, item[2])); const s = Math.max(a == null ? -1 : a * 2 + 2, b == null ? -1 : b); return s < 0 ? null : [s, i]; }).filter(Boolean);
+  if (text) P.hits.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  P.cursor = Math.max(0, Math.min(P.cursor, P.hits.length - 1));
+  $('#pal-chips').replaceChildren(...SCOPES.map(([label], i) => el('button', {class: 'chip', type: 'button', 'aria-selected': i === scope, text: label, onclick: () => { P.scope = i; P.cursor = 0; const input = $('#pal-input'); if (pre) input.value = text; input.focus(); renderPal(); }})));
+  const list = $('#pal-list');
+  list.replaceChildren(...(P.hits.length ? P.hits.slice(0, 60).map(([, i], row) => { const it = ITEMS[i]; return el('button', {class: 'prow', type: 'button', role: 'option', 'aria-selected': row === P.cursor, tabindex: -1, onclick: () => runPal(row)}, el('span', {}, el('b', {class: it[5] ? 't' + it[5] : '', style: it[5] ? '' : '', text: it[1]}), el('small', {text: it[0] + '  ' + it[2]})), el('kbd', {text: it[3]})); }) : [el('p', {class: 'note', style: 'padding:14px 10px', text: 'Nothing matches. Try a rule id, a driver name, or / for commands.'})]));
+  list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
+  $('#pal-foot').textContent = `${P.hits.length} results. Up and Down to move, Enter to run, Tab for the next scope, Esc to close.`;
+}
+function runPal(row) { const hit = P.hits[row]; if (!hit) return; closePal(false); ITEMS[hit[1]][4](); }
+function openPal() { P.last = document.activeElement; P.scope = 0; P.cursor = 0; $('#scrim').classList.add('open'); const i = $('#pal-input'); i.value = ''; renderPal(); i.focus(); }
+function closePal(restore = true) { $('#scrim').classList.remove('open'); if (restore && P.last) P.last.focus?.(); }
+function palKey(e) {
+  if (e.key === 'ArrowDown') P.cursor++; else if (e.key === 'ArrowUp') P.cursor--;
+  else if (e.key === 'Enter') return runPal(P.cursor);
+  else if (e.key === 'Escape') return closePal();
+  else if (e.key === 'Tab') { P.scope = (P.scope + (e.shiftKey ? 5 : 1)) % 6; P.cursor = 0; }
+  else return;
+  e.preventDefault(); renderPal();
+}
+
+/* ---------- boot ---------- */
+document.addEventListener('keydown', e => {
+  const open = $('#scrim').classList.contains('open');
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return open ? closePal() : openPal(); }
+  if (open) return;
+  const typing = /INPUT|TEXTAREA/.test(e.target.tagName);
+  if (e.key === 'F2') { e.preventDefault(); setDir(DIRS[(DIRS.findIndex(d => d[0] === dir) + 1) % 3][0]); }
+  else if (e.key === '/' && !typing && !e.target.closest('#watch-box')) { e.preventDefault(); openPal(); }
+});
+$('#pal-input').addEventListener('input', () => { P.cursor = 0; renderPal(); });
+$('#scrim').addEventListener('keydown', palKey);
+$('#scrim').addEventListener('pointerdown', e => { if (e.target.id === 'scrim') closePal(); });
+$('#open-pal').addEventListener('click', openPal);
+$('#shell').addEventListener('keydown', shellKey);
+const palLabel = isMac ? '⌘K' : 'Ctrl+K';
+$('#pal-key').textContent = palLabel; $('.pal-key2').textContent = palLabel;
+$('#open-pal').setAttribute('aria-label', 'Open command palette, ' + palLabel);
+dots($('#web-dots'), '11,202');
+initCli(); initWatch(); renderShell(); setDir('oxide-haze');
+addEventListener('resize', renderSwitch);
+</script>
+</body>
+</html>

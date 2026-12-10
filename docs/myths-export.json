@@ -1,0 +1,231 @@
+[
+  {
+    "id": "myth.bcdedit.force_hpet",
+    "popular_claim": "Forcing bcdedit /set useplatformclock true improves hit-reg and lowers input lag.",
+    "common_commands_or_keys": [
+      "bcdedit /set useplatformclock true"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "Forces QueryPerformanceCounter away from CPU invariant TSC onto slow motherboard HPET registers, raising syscall latency and worsening 1% lows.",
+    "found_in_tools": [
+      "Legacy YouTube/Discord batch packs",
+      "Old paid tweaker packs"
+    ],
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Acquiring high-resolution time stamps (TSC vs HPET)",
+        "sha256": null,
+        "summary": "Invariant TSC is orders of magnitude faster than external HPET MMIO reads."
+      }
+    ]
+  },
+  {
+    "id": "myth.netsh.disable_tcp_autotuning",
+    "popular_claim": "Disabling TCP Window Auto-Tuning reduces ping and fixes bufferbloat.",
+    "common_commands_or_keys": [
+      "netsh int tcp set global autotuninglevel=disabled"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "Caps TCP receive windows to tiny legacy buffers, crippling Steam/fiber download speeds while doing nothing for UDP games or router bufferbloat.",
+    "found_in_tools": [
+      "Legacy gaming network scripts",
+      "TCP Optimizer presets"
+    ],
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "Windows TCP Receive Window Auto-Tuning",
+        "sha256": null,
+        "summary": "Bufferbloat lives in router queues (SQM/CAKE); disabling autotuning throttles throughput."
+      }
+    ]
+  },
+  {
+    "id": "myth.network.nagle_for_udp_shooters",
+    "popular_claim": "Setting TcpNoDelay=1 and TcpAckFrequency=1 cuts ping in Valorant, CS2, Fortnite, and Apex.",
+    "common_commands_or_keys": [
+      "TcpNoDelay=1",
+      "TcpAckFrequency=1"
+    ],
+    "verdict": "pure_placebo",
+    "kernel_truth": "Competitive FPS netcode uses UDP (which has no Nagle algorithm), and modern TCP games already set socket option TCP_NODELAY.",
+    "found_in_tools": [
+      "Most paid & free gaming tweak packs"
+    ],
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "RFC 896 Nagle Algorithm & Winsock TCP_NODELAY",
+        "sha256": null,
+        "summary": "Applies strictly to TCP sockets that did not opt out via TCP_NODELAY."
+      }
+    ]
+  },
+  {
+    "id": "myth.network.disable_rss",
+    "popular_claim": "Disabling Receive Side Scaling (RSS) frees CPU cores for gaming.",
+    "common_commands_or_keys": [
+      "netsh int tcp set global rss=disabled"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "Forces every network packet interrupt onto Core 0, creating DPC spikes and stutters under high packet rates.",
+    "found_in_tools": [
+      "Misguided latency batch scripts"
+    ],
+    "evidence": [
+      {
+        "kind": "microsoft_documentation",
+        "reference": "NDIS Receive Side Scaling (RSS)",
+        "sha256": null,
+        "summary": "RSS distributes NIC processing across multiple CPUs to prevent Core 0 saturation."
+      }
+    ]
+  },
+  {
+    "id": "myth.x3d.blind_disable_gamebar_and_parking",
+    "popular_claim": "Always delete Xbox Game Bar and force Ultimate Performance / Core Parking 100% on every gaming PC.",
+    "common_commands_or_keys": [
+      "powercfg -setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100",
+      "Remove-AppxPackage Microsoft.XboxGamingOverlay"
+    ],
+    "verdict": "contextually_destructive",
+    "kernel_truth": "On dual-CCD AMD Ryzen X3D processors (7950X3D/9950X3D), amd3dvcacheSvc relies on Balanced core parking + Game Bar foreground triggers to isolate games onto the 3D V-Cache CCD0.",
+    "found_in_tools": [
+      "Static one-size-fits-all custom ISOs & tweak apps"
+    ],
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "AMD Ryzen 9 X3D Chipset Driver Architecture",
+        "sha256": null,
+        "summary": "Breaking Game Bar or forcing 100% unpark causes cross-CCD Infinity Fabric hops."
+      }
+    ]
+  },
+  {
+    "id": "myth.scheduler.win32priorityseparation_magic_hex",
+    "popular_claim": "Setting Win32PrioritySeparation to magic hex 26/28/2A doubles FPS and eliminates input lag.",
+    "common_commands_or_keys": [
+      "HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl\\Win32PrioritySeparation"
+    ],
+    "verdict": "measurement_noise",
+    "kernel_truth": "Controls foreground thread quantum length and boost. On modern multi-core Win11 with Thread Director / Game Mode, measured FPS and click-to-photon deltas fall inside noise.",
+    "found_in_tools": [
+      "Paid tweakers",
+      "Twitter/YouTube latency guides"
+    ],
+    "evidence": [
+      {
+        "kind": "present_mon_benchmark",
+        "reference": "CapFrameX & PresentMon quantum benchmarks on multi-core Windows 11",
+        "sha256": null,
+        "summary": "Changes quantum cadence without measurable FPS gain unless CPU-oversubscribed."
+      }
+    ]
+  },
+  {
+    "id": "myth.idle.process_count_equals_fps",
+    "popular_claim": "Cutting Windows from 150 processes to 35 sleeping processes automatically adds massive FPS.",
+    "common_commands_or_keys": [
+      "Blind bulk sc config <service> start=disabled"
+    ],
+    "verdict": "pure_placebo",
+    "kernel_truth": "Sleeping processes with 0% CPU and 0 DPC/ISR interrupts do not cause frame drops. Only active wakeups, DPC/ISR stalls, and preemptions on game cores affect frame pacing.",
+    "found_in_tools": [
+      "Custom ISO marketing screenshots",
+      "Paid optimizers"
+    ],
+    "evidence": [
+      {
+        "kind": "etw_wpa_trace",
+        "reference": "ETW CSwitch & DPC/ISR execution time attribution",
+        "sha256": null,
+        "summary": "Idle sleeping processes consume zero scheduler slices or interrupt time."
+      }
+    ]
+  },
+  {
+    "id": "myth.pnp.disable_hpet_and_system_devices",
+    "popular_claim": "Disabling HPET, System Timer, RTC, SMBus, and Composite Bus Enumerator in Device Manager reduces DPC latency.",
+    "common_commands_or_keys": [
+      "Disable-PnpDevice 'High precision event timer' / 'System Timer' / 'Composite Bus Enumerator'"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "Zero measured FPS gain; disabling core ACPI/timer/SMBus/bus devices causes clock skew, sensor breakage, sleep failures, and virtualization regressions.",
+    "found_in_tools": [
+      "AtlasOS 0.6.2 (disable-pnp.ps1:34-47)",
+      "Legacy gaming batch packs"
+    ],
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 clean-room audit of AtlasOS 0.6.2 disable-pnp.ps1:34-47",
+        "sha256": null,
+        "summary": "Still shipped in Atlas 0.6.2 despite debunked timing/sensor regressions."
+      }
+    ]
+  },
+  {
+    "id": "myth.ifeo.idle_priority_lsass",
+    "popular_claim": "Setting lsass.exe, sihost.exe, and fontdrvhost.exe to Idle CPU priority via IFEO frees CPU for games.",
+    "common_commands_or_keys": [
+      "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\lsass.exe\\PerfOptions\\CpuPriorityClass=1"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "Starving lsass.exe under CPU saturation causes authentication, UAC, Kerberos, and shell deadlock hangs.",
+    "found_in_tools": [
+      "ReviOS (Tasks/registry/system/ifeo.yml:33-37)"
+    ],
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 clean-room audit of ReviOS ifeo.yml:33-37",
+        "sha256": null,
+        "summary": "Verified hazard in ReviOS playbook; Stratum strictly refuses IFEO starvation of critical OS security processes."
+      }
+    ]
+  },
+  {
+    "id": "myth.ipv6.disabled_components_255",
+    "popular_claim": "Setting Tcpip6\\Parameters\\DisabledComponents = 255 (0xFF) speeds up networking.",
+    "common_commands_or_keys": [
+      "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\DisabledComponents=255"
+    ],
+    "verdict": "actively_harmful",
+    "kernel_truth": "0xFF disables IPv6 loopback (::1), which is unsupported by Microsoft and breaks local RPC, WSL2, and modern apps. Prefer IPv4 safely via 0x20 (32) if needed.",
+    "found_in_tools": [
+      "CTT WinUtil (config/tweaks.json:1266-1275 WPFTweaksDisableIPv6)"
+    ],
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 audit of WinUtil tweaks.json:1266 + Microsoft KB929852",
+        "sha256": null,
+        "summary": "Microsoft explicitly warns against disabling IPv6 loopback (0xFF)."
+      }
+    ]
+  },
+  {
+    "id": "myth.tcp.bbr2_and_global_svchost_split",
+    "popular_claim": "Enabling experimental Windows BBR2 congestion control and setting global SvcHostSplitThresholdInKB to total RAM improves gaming.",
+    "common_commands_or_keys": [
+      "netsh int tcp set supplemental template=internet congestionprovider=bbr2",
+      "SvcHostSplitThresholdInKB=<total_ram_kb>"
+    ],
+    "verdict": "contextually_destructive",
+    "kernel_truth": "Windows BBR2 breaks WebSocket connections; global SvcHostSplitThresholdInKB breaks XboxGipSvc (controllers/Xbox services). Per-service SvcHostSplitDisable excluding Xbox is the safe alternative.",
+    "found_in_tools": [
+      "CTT WinUtil (WPFTweaksSvcHostSplitting)",
+      "Older ReviOS (reverted in Tasks/revert.yml:20,30)"
+    ],
+    "evidence": [
+      {
+        "kind": "open_source_audit",
+        "reference": "Phase 0 audit of ReviOS Tasks/revert.yml:20,30 & Atlas disable-service-host-split.ps1",
+        "sha256": null,
+        "summary": "Field-verified breakage cataloged directly from ReviOS's own regression reverts."
+      }
+    ]
+  }
+]

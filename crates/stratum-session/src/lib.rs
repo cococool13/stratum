@@ -127,7 +127,38 @@ pub fn apply_process_cpu_sets(pid: u32, cpu_set_ids: &[u32]) -> Result<(), Strin
     }
 }
 
+#[cfg(windows)]
+pub fn get_process_cpu_sets(pid: u32) -> Result<Vec<u32>, String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        GetProcessDefaultCpuSets, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return Err(format!("OpenProcess failed for pid {pid}"));
+    }
+    let mut required = 0u32;
+    unsafe {
+        GetProcessDefaultCpuSets(handle, std::ptr::null_mut(), 0, &mut required);
+    }
+    if required == 0 {
+        unsafe { CloseHandle(handle) };
+        return Ok(Vec::new());
+    }
+    let mut ids = vec![0u32; required as usize];
+    let ok = unsafe { GetProcessDefaultCpuSets(handle, ids.as_mut_ptr(), required, &mut required) };
+    unsafe { CloseHandle(handle) };
+    if ok == 0 {
+        Err(format!("GetProcessDefaultCpuSets failed for pid {pid}"))
+    } else {
+        ids.truncate(required as usize);
+        Ok(ids)
+    }
+}
+
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -193,5 +224,33 @@ mod tests {
         assert!(plan.recommended_for_hardware);
         assert_eq!(plan.game_cpu_set_ids, vec![256, 257, 258, 259]);
         assert_eq!(plan.background_cpu_set_ids, vec![260, 261, 262, 263]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cpu_sets_pin_and_clear_e2e() {
+        use std::process::Command;
+
+        // Spawn a harmless short-lived sleeping child process so we never alter any user process.
+        let mut child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 10"])
+            .spawn()
+            .expect("spawn child process");
+        let pid = child.id();
+
+        // Pin child to the first two real Windows CPU Set IDs (256, 257) then clear back to default.
+        let target_ids = [256u32, 257u32];
+        let applied = apply_process_cpu_sets(pid, &target_ids);
+        let observed = get_process_cpu_sets(pid);
+        let cleared = apply_process_cpu_sets(pid, &[]);
+        let after_clear = get_process_cpu_sets(pid);
+
+        let _ = child.kill();
+        let _ = child.wait();
+
+        applied.expect("SetProcessDefaultCpuSets");
+        assert_eq!(observed.expect("GetProcessDefaultCpuSets"), target_ids);
+        cleared.expect("clear SetProcessDefaultCpuSets");
+        assert!(after_clear.expect("GetProcessDefaultCpuSets after clear").is_empty());
     }
 }

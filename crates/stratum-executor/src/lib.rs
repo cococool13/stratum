@@ -945,4 +945,107 @@ useplatformclock        Yes
             .output();
         let _ = std::fs::remove_file(&ledger_path);
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_scheduled_task_isolated_apply_and_rollback_e2e() {
+        use std::process::Command;
+
+        let task_path = r"\StratumSelfTestTask";
+        let ledger_path = std::env::temp_dir().join("stratum-task-selftest-ledger.json");
+        let _ = std::fs::remove_file(&ledger_path);
+        let _ = Command::new("schtasks.exe")
+            .args(["/Delete", "/TN", task_path, "/F"])
+            .output();
+
+        // Create a harmless manual-only test task (never triggers automatically).
+        let created = Command::new("schtasks.exe")
+            .args([
+                "/Create",
+                "/TN",
+                task_path,
+                "/TR",
+                "cmd.exe /c exit 0",
+                "/SC",
+                "ONCE",
+                "/ST",
+                "00:00",
+                "/SD",
+                "01/01/2099",
+                "/F",
+            ])
+            .output()
+            .expect("create isolated test task");
+        assert!(
+            created.status.success(),
+            "schtasks /Create failed: {}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+
+        let rule = RuleSpec {
+            id: "selftest.task.roundtrip".into(),
+            title: "Self-test ScheduledTask atomic roundtrip".into(),
+            category: RuleCategory::ServicesTasks,
+            tier: RiskTier::Tier1ProvenSafe,
+            evidence_status: EvidenceStatus::BinaryAndTraceVerified,
+            summary: "Isolated self-test for \\StratumSelfTestTask.".into(),
+            rationale: "Verifies real schtasks prior-state capture and reverse rollback.".into(),
+            tradeoff_warning: None,
+            requires_reboot: false,
+            cbs_servicing_safe: true,
+            reversible: true,
+            rollback_description: "Re-enables \\StratumSelfTestTask.".into(),
+            preconditions: vec![],
+            conflicts_with: vec![],
+            depends_on: vec![],
+            anti_cheat_impact: AntiCheatImpact {
+                affected: vec![],
+                severity: AntiCheatSeverity::Safe,
+                reason: "Isolated test task.".into(),
+            },
+            evidence: vec![],
+            actions: vec![ActionSpec::ScheduledTaskState {
+                task_path: task_path.into(),
+                enabled: false,
+            }],
+        };
+
+        let plan = ResolvedPlan {
+            path: OptimizationPath::NewPgos,
+            fingerprint_hostname: "SELFTEST".into(),
+            findings: vec![],
+            ordered_rule_ids: vec![rule.id.clone()],
+            blocked_rules: vec![],
+            mandatory_backups_required: vec![],
+            requires_reboot: false,
+            cbs_servicing_intact: true,
+        };
+
+        let apply = execute_plan(&plan, &[rule], &ledger_path, false).expect("disable test task");
+        assert_eq!(apply.actions_recorded, 1);
+        let after_apply = Command::new("schtasks.exe")
+            .args(["/Query", "/TN", task_path, "/FO", "LIST"])
+            .output()
+            .expect("query disabled task");
+        assert_eq!(
+            parse_schtasks_enabled(&String::from_utf8_lossy(&after_apply.stdout)),
+            Some(false)
+        );
+
+        let revert = revert_all(&ledger_path, false).expect("re-enable test task");
+        assert_eq!(revert.entries_reverted, 1);
+        let after_revert = Command::new("schtasks.exe")
+            .args(["/Query", "/TN", task_path, "/FO", "LIST"])
+            .output()
+            .expect("query restored task");
+        assert_eq!(
+            parse_schtasks_enabled(&String::from_utf8_lossy(&after_revert.stdout)),
+            Some(true)
+        );
+
+        let _ = Command::new("schtasks.exe")
+            .args(["/Delete", "/TN", task_path, "/F"])
+            .output();
+        let _ = std::fs::remove_file(&ledger_path);
+    }
 }

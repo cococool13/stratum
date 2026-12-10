@@ -12,6 +12,7 @@ members = [
     "crates/stratum-session",
     "crates/stratum-executor",
     "crates/stratum-cli",
+    "crates/stratum-gui",
 ]
 
 [workspace.package]

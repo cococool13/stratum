@@ -113,7 +113,7 @@ There are no SVG `feTurbulence` filters anywhere. Texture is made in two ways:
 
 ## Copy rules
 
-These are enforced by review and by `design-guard/taste-guard.sh`:
+These are enforced by review:
 
 - No eyebrows above headings, no 01/02 section numbers, no static badges, no decorative icons.
 - No bento grids, nested cards, KPI card rows or coloured edge stripes. Numbers sit in ruled tables or one large figure.
@@ -135,5 +135,4 @@ cd site
 npm install
 npm run build        # tsc + vite build, exits 0
 npm run contrast     # WCAG pairs for all three directions
-./scripts/taste-guard.sh "$PWD"
 ```

@@ -42,9 +42,12 @@ jobs:
         run: npm ci && npm run build:app
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
-      - name: Apply and undo every rule on this machine
-        run: cargo test -p stratum-core -- --ignored --nocapture
       - run: cargo build --release
+      - name: Apply and undo every rule on this machine
+        run: |
+          # One rule copies the stratum.exe that sits next to the running program, here the test.
+          Copy-Item target/release/stratum.exe (New-Item -ItemType Directory -Force target/debug/deps) -Force
+          cargo test -p stratum-core -- --ignored --nocapture
       - name: The real commands, on real Windows
         run: |
           $ErrorActionPreference = 'Stop'

@@ -1,0 +1,127 @@
+[
+{
+ "id": "force-hpet",
+ "claim": "Forcing the HPET clock lowers input delay.",
+ "verdict": "harmful",
+ "truth": "It moves Windows off the processor's own clock and onto a much slower one. Every time check then costs more.",
+ "seen_as": [
+  "bcdedit /set useplatformclock true"
+ ],
+ "source": "https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps"
+},
+{
+ "id": "idle-off",
+ "claim": "Stopping processor cores from idling gives steadier frames.",
+ "verdict": "harmful",
+ "truth": "Cores that never rest use the power and cooling the busy cores need to boost.",
+ "seen_as": [
+  "powercfg ... IDLEDISABLE 1"
+ ]
+},
+{
+ "id": "tcp-autotuning",
+ "claim": "Turning off TCP auto-tuning lowers ping.",
+ "verdict": "harmful",
+ "truth": "It caps download speed. Most online shooters use UDP, which it doesn't touch, and lag under load comes from the router.",
+ "seen_as": [
+  "netsh int tcp set global autotuninglevel=disabled"
+ ],
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/receive-window-auto-tuning-for-http"
+},
+{
+ "id": "disable-rss",
+ "claim": "Turning off Receive Side Scaling frees cores for games.",
+ "verdict": "harmful",
+ "truth": "It does the opposite and pushes network work onto a single core.",
+ "seen_as": [
+  "netsh int tcp set global rss=disabled"
+ ],
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/network/introduction-to-receive-side-scaling"
+},
+{
+ "id": "system-devices",
+ "claim": "Disabling system devices in Device Manager lowers delay.",
+ "verdict": "harmful",
+ "truth": "The timer, SMBus and bus devices are there for sensors, sleep and virtual machines. Removing them breaks those.",
+ "seen_as": [
+  "Disable-PnpDevice 'High precision event timer'"
+ ]
+},
+{
+ "id": "lsass-idle",
+ "claim": "Setting the sign-in service to idle priority frees the processor.",
+ "verdict": "harmful",
+ "truth": "When the processor is busy, sign-in and permission prompts can hang.",
+ "seen_as": [
+  "...\\Image File Execution Options\\lsass.exe\\PerfOptions\\CpuPriorityClass = 1"
+ ]
+},
+{
+ "id": "disable-ipv6",
+ "claim": "Turning off IPv6 speeds up the network.",
+ "verdict": "harmful",
+ "truth": "Microsoft advises against it because parts of Windows expect it. The often-copied value 0xFFFFFFFF also delays startup by five seconds.",
+ "seen_as": [
+  "Tcpip6\\Parameters\\DisabledComponents = 0xFFFFFFFF"
+ ],
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows"
+},
+{
+ "id": "game-bar-and-parking",
+ "claim": "Every gaming PC should remove Game Bar and stop core parking.",
+ "verdict": "depends",
+ "truth": "On Ryzen processors with two core groups and one 3D V-Cache, Windows uses both to keep games on the right cores.",
+ "seen_as": [
+  "Remove-AppxPackage Microsoft.XboxGamingOverlay",
+  "powercfg ... CPMINCORES 100"
+ ]
+},
+{
+ "id": "delete-defender",
+ "claim": "Turning Defender off in the registry gives more FPS.",
+ "verdict": "no_effect",
+ "truth": "Tamper Protection ignores the change, so the setting does nothing while your PC looks unprotected.",
+ "seen_as": [
+  "...\\Windows Defender\\Real-Time Protection\\DisableRealtimeMonitoring = 1"
+ ],
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender"
+},
+{
+ "id": "nagle",
+ "claim": "Turning off Nagle's algorithm cuts ping in shooters.",
+ "verdict": "no_effect",
+ "truth": "It only affects TCP. Most shooters send their game traffic over UDP.",
+ "seen_as": [
+  "TcpNoDelay = 1",
+  "TcpAckFrequency = 1"
+ ]
+},
+{
+ "id": "mmcss-games",
+ "claim": "Raising 'GPU Priority' for games in the registry gives more FPS.",
+ "verdict": "no_effect",
+ "truth": "Microsoft's own documentation says Windows doesn't use that value yet.",
+ "seen_as": [
+  "...\\SystemProfile\\Tasks\\Games\\GPU Priority = 8"
+ ],
+ "source": "https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service"
+},
+{
+ "id": "process-count",
+ "claim": "Fewer background processes means more FPS.",
+ "verdict": "no_effect",
+ "truth": "A sleeping process uses no processor time. What matters is what wakes up while you play.",
+ "seen_as": [
+  "sc config ... start=disabled, many times over"
+ ]
+},
+{
+ "id": "priority-separation",
+ "claim": "One magic Win32PrioritySeparation value fixes input delay.",
+ "verdict": "no_effect",
+ "truth": "It changes how long a program runs before Windows switches to another. With spare cores, there's nothing to switch.",
+ "seen_as": [
+  "Win32PrioritySeparation = 0x26"
+ ]
+}
+]

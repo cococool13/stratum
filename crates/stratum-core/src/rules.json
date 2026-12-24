@@ -1,0 +1,1273 @@
+[
+{
+ "id": "clock-defaults",
+ "goal": "repair",
+ "title": "Remove forced clock settings",
+ "why": "Old tweak guides force Windows onto a slower hardware clock. Windows already picks the best one for your processor, so this removes the overrides.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps",
+ "actions": [
+  {
+   "do": "boot_default",
+   "element": "useplatformclock"
+  },
+  {
+   "do": "boot_default",
+   "element": "disabledynamictick"
+  },
+  {
+   "do": "boot_default",
+   "element": "tscsyncpolicy"
+  }
+ ]
+},
+{
+ "id": "cpu-can-rest",
+ "goal": "repair",
+ "title": "Let the processor rest again",
+ "why": "Some gaming power plans stop idle cores from ever sleeping. That burns power and heat the busy cores could use to boost.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "5d76a2ca-e8c0-402f-a133-2158492d58ad",
+   "value": 0
+  }
+ ]
+},
+{
+ "id": "cpu-reacts",
+ "goal": "repair",
+ "title": "Let the processor change speed on time",
+ "why": "Some gaming power plans make Windows wait up to five seconds before it reconsiders the processor's speed. This puts the check back to 15 milliseconds.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "4d2b0152-7d5c-498b-88e2-34345392a2c5",
+   "value": 15,
+   "above": 100
+  }
+ ]
+},
+{
+ "id": "ipv6-default",
+ "goal": "repair",
+ "title": "Turn IPv6 back on",
+ "why": "Many tweak packs disable IPv6. Microsoft advises against it because parts of Windows expect it, and one common wrong value delays startup by five seconds.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows",
+ "actions": [
+  {
+   "do": "clear",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters",
+   "name": "DisabledComponents",
+   "when": [
+    255,
+    4294967295
+   ]
+  }
+ ]
+},
+{
+ "id": "sign-in-priority",
+ "goal": "repair",
+ "title": "Give the sign-in service its priority back",
+ "why": "Some tweak packs push the Windows sign-in service to the lowest priority. When the processor is busy, sign-in and permission prompts can hang.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "clear",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\lsass.exe\\PerfOptions",
+   "name": "CpuPriorityClass",
+   "when": []
+  }
+ ]
+},
+{
+ "id": "trim-on",
+ "goal": "repair",
+ "title": "Keep SSD cleanup on",
+ "why": "Tells the SSD which blocks are free so it stays fast as it fills. Windows does this by default, and some tweak packs turn it off.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "clear",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+   "name": "DisableDeleteNotification",
+   "when": [
+    1
+   ]
+  }
+ ]
+},
+{
+ "id": "windowed-games",
+ "goal": "games",
+ "title": "Lower delay in borderless games",
+ "why": "Moves older DirectX 10 and 11 games in a window or borderless window onto the newer, faster way of showing frames.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "relaunch",
+ "basis": "microsoft",
+ "source": "https://support.microsoft.com/en-us/windows/optimizations-for-windowed-games-in-windows-11-3f006843-2c7e-4ed0-9a5e-f9389e535952",
+ "needs": [
+  {
+   "build": 22000
+  }
+ ],
+ "actions": [
+  {
+   "do": "list_item",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\DirectX\\UserGpuPreferences",
+   "name": "DirectXUserGlobalSettings",
+   "item": "SwapEffectUpgradeEnable",
+   "value": "1"
+  }
+ ]
+},
+{
+ "id": "game-mode",
+ "goal": "games",
+ "title": "Keep Game Mode on",
+ "why": "While you play, Windows holds back driver installs and restart prompts and gives the game priority.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "relaunch",
+ "basis": "microsoft",
+ "source": "https://support.xbox.com/en-US/help/games-apps/game-setup-and-play/use-game-mode-gaming-on-pc",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\GameBar",
+   "name": "AutoGameModeEnabled",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "cpu-prefers-speed",
+ "goal": "games",
+ "title": "Make the processor favor speed",
+ "why": "Tells the processor to raise its clock sooner instead of saving power. Applies when plugged in.",
+ "cost": "Uses more power and runs warmer. The Power mode setting in Windows can override it.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfenergypreference",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "36687f9e-e3a5-4dbf-b1dc-15eb381c6863",
+   "value": 0
+  }
+ ]
+},
+{
+ "id": "pcie-awake",
+ "goal": "games",
+ "title": "Keep the graphics link awake",
+ "why": "Stops Windows from putting the connection to the graphics card and SSD to sleep between bursts of work.",
+ "cost": "Uses a little more power at idle.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "501a4d13-42af-4429-9fd1-a8218c268e20",
+   "setting": "ee12f906-d277-404b-b6da-e5fa1a576df5",
+   "value": 0
+  }
+ ]
+},
+{
+ "id": "usb-awake",
+ "goal": "games",
+ "title": "Keep USB devices awake",
+ "why": "Stops Windows from suspending mice, keyboards and audio devices, so the first movement after a pause isn't late.",
+ "cost": "Uses a little more power at idle.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-3-0-lpm-mechanism-",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+   "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+   "value": 0
+  },
+  {
+   "do": "power",
+   "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+   "setting": "d4e98f31-5ffe-4ce1-be31-1b38b384c009",
+   "value": 0
+  }
+ ]
+},
+{
+ "id": "ssd-awake",
+ "goal": "games",
+ "title": "Keep the SSD awake",
+ "why": "Gives NVMe drives the same no-delay settings Microsoft uses in its High performance plan, so a load after a pause doesn't wait for the drive to wake.",
+ "cost": "The drive runs slightly warmer at idle.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/power-management-for-storage-hardware-devices-nvme",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "0012ee47-9041-4b5d-9b77-535fba8b1442",
+   "setting": "fc95af4d-40e7-4b6d-835a-56d131dbc80e",
+   "value": 0
+  },
+  {
+   "do": "power",
+   "subgroup": "0012ee47-9041-4b5d-9b77-535fba8b1442",
+   "setting": "dbc9e238-6de9-49e3-92cd-8c2b4946b472",
+   "value": 0
+  }
+ ]
+},
+{
+ "id": "ethernet-awake",
+ "goal": "games",
+ "title": "Keep the network port awake",
+ "why": "Turns off Energy-Efficient Ethernet, which puts the network link to sleep between packets.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/network/standardized-inf-keywords-for-power-management",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "driver",
+   "target": "ethernet",
+   "name": "*EEE",
+   "text": "0"
+  }
+ ]
+},
+{
+ "id": "cores-awake",
+ "goal": "games",
+ "title": "Never park processor cores",
+ "why": "Keeps every core ready for work. This can help games that use many cores in short bursts.",
+ "cost": "Uses more power, and can lower the top boost speed on some processors.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-core-parking-cpmincores",
+ "needs": [
+  "desktop",
+  "not_split_cache"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "0cc5b647-c1df-4637-891a-dec35c318583",
+   "value": 100
+  }
+ ]
+},
+{
+ "id": "prefer-fast-cores",
+ "goal": "games",
+ "title": "Prefer performance cores",
+ "why": "On processors with fast and efficient cores, asks Windows to use the fast ones first. Windows already decides this well in most games.",
+ "cost": "Background work competes with the game for the same cores.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "community",
+ "needs": [
+  "desktop",
+  "hybrid"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "93b8b6dc-0698-4d1c-9ee4-0644e900c85d",
+   "value": 2
+  }
+ ]
+},
+{
+ "id": "gpu-scheduling",
+ "goal": "games",
+ "title": "Let the graphics card schedule its own work",
+ "why": "Turns on hardware-accelerated GPU scheduling. DLSS Frame Generation needs it, and other games change little either way.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://devblogs.microsoft.com/directx/hardware-accelerated-gpu-scheduling/",
+ "needs": [
+  {
+   "build": 19041
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+   "name": "HwSchMode",
+   "dword": 2
+  }
+ ]
+},
+{
+ "id": "gpu-interrupts",
+ "goal": "games",
+ "title": "Use modern interrupts on the graphics card",
+ "why": "Gives the graphics card its own message-based interrupts instead of a shared line. Most drivers already do this.",
+ "cost": "A driver that can't handle it may fail to start. Undo from Safe Mode if that happens.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/enabling-message-signaled-interrupts-in-the-registry",
+ "actions": [
+  {
+   "do": "device",
+   "target": "gpu",
+   "key": "Interrupt Management\\MessageSignaledInterruptProperties",
+   "name": "MSISupported",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "quiet-first-core",
+ "goal": "games",
+ "title": "Move graphics and mouse work off the first core",
+ "why": "The first core handles most of Windows' own work. This sends graphics card and mouse interrupts to other fast cores, picked from your processor's layout.",
+ "cost": "Microsoft recommends the default. Try it only if the driver check shows a problem.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/interrupt-affinity-and-priority",
+ "needs": [
+  "desktop",
+  {
+   "threads": 8
+  }
+ ],
+ "actions": [
+  {
+   "do": "interrupt_core",
+   "target": "gpu"
+  },
+  {
+   "do": "interrupt_core",
+   "target": "mouse_usb"
+  }
+ ]
+},
+{
+ "id": "no-overlay-planes",
+ "goal": "games",
+ "title": "Fix flicker from overlay planes",
+ "why": "Turns off Multi-Plane Overlay. It's a known fix for flicker, black flashes or stutter with several monitors.",
+ "cost": "Windowed games can gain a little delay. Skip it if you don't see flicker.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "vendor",
+ "source": "https://nvidia.custhelp.com/app/answers/detail/a_id/5157",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\DWM",
+   "name": "OverlayTestMode",
+   "dword": 5
+  }
+ ]
+},
+{
+ "id": "no-background-recording",
+ "goal": "games",
+ "title": "Stop recording games in the background",
+ "why": "Turns off Game Bar's background capture. Game Bar itself stays, because some AMD processors need it.",
+ "cost": "You can't save clips with Game Bar.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "relaunch",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "System\\GameConfigStore",
+   "name": "GameDVR_Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",
+   "name": "AppCaptureEnabled",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "less-reserved-cpu",
+ "goal": "games",
+ "title": "Reserve less processor time for background work",
+ "why": "Windows holds back 20% of processor time from high-priority media threads. This lowers it to 10%, the smallest value it accepts.",
+ "cost": "Only matters in games and audio apps that use this Windows service.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+   "name": "SystemResponsiveness",
+   "dword": 10
+  }
+ ]
+},
+{
+ "id": "no-network-throttle",
+ "goal": "games",
+ "title": "Stop slowing the network during media playback",
+ "why": "Windows limits how much network work it does at once while sound or video plays. This removes the limit, which can matter on fast wired networks.",
+ "cost": "Heavy downloads can cause sound crackle on slower PCs.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+   "name": "NetworkThrottlingIndex",
+   "dword": 4294967295
+  }
+ ]
+},
+{
+ "id": "flat-mouse",
+ "goal": "games",
+ "title": "Turn off mouse acceleration",
+ "why": "The pointer moves the same distance however fast you move the mouse. Games with raw input already ignore this setting.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "source": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Mouse",
+   "name": "MouseSpeed",
+   "text": "0"
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Mouse",
+   "name": "MouseThreshold1",
+   "text": "0"
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Mouse",
+   "name": "MouseThreshold2",
+   "text": "0"
+  }
+ ]
+},
+{
+ "id": "no-shift-popup",
+ "goal": "games",
+ "title": "Stop the Sticky Keys pop-up",
+ "why": "Pressing Shift five times, or holding a key, no longer interrupts a game.",
+ "cost": "Turns off the keyboard shortcuts for these accessibility features, and the features if they're on.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "sign_in",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Accessibility\\StickyKeys",
+   "name": "Flags",
+   "text": "506"
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Accessibility\\Keyboard Response",
+   "name": "Flags",
+   "text": "122"
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Accessibility\\ToggleKeys",
+   "name": "Flags",
+   "text": "58"
+  }
+ ]
+},
+{
+ "id": "less-diagnostics",
+ "goal": "privacy",
+ "title": "Send only required diagnostic data",
+ "why": "Windows stops sending optional data such as crash dumps and app usage.",
+ "cost": "Settings will say this is managed by your organization.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+   "name": "AllowTelemetry",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-ad-id",
+ "goal": "privacy",
+ "title": "Turn off the advertising ID",
+ "why": "Apps can't use a shared ID to build a profile of you, and Windows stops tailoring tips and ads from your diagnostic data.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+   "name": "Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+   "name": "TailoredExperiencesWithDiagnosticDataEnabled",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-web-in-search",
+ "goal": "privacy",
+ "title": "Keep Start menu searches on this PC",
+ "why": "What you type in Start is no longer sent to Bing for suggestions.",
+ "cost": "No web results in Start.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-windowsexplorer",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+   "name": "DisableSearchBoxSuggestions",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-update-sharing",
+ "goal": "privacy",
+ "title": "Stop uploading updates to other PCs",
+ "why": "Windows downloads updates straight from Microsoft and stops using your upload to share them.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-deliveryoptimization",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization",
+   "name": "DODownloadMode",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-usage-tracking",
+ "goal": "privacy",
+ "title": "Turn off the diagnostics service",
+ "why": "Stops the service and scheduled jobs that collect usage and compatibility data.",
+ "cost": "Windows can't check whether your PC is ready for the next big update.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/privacy/configure-windows-diagnostic-data-in-your-organization",
+ "actions": [
+  {
+   "do": "service",
+   "name": "DiagTrack",
+   "start": 4
+  },
+  {
+   "do": "task",
+   "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+   "enabled": false
+  },
+  {
+   "do": "task",
+   "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+   "enabled": false
+  }
+ ]
+},
+{
+ "id": "no-recall",
+ "goal": "privacy",
+ "title": "Block Recall snapshots",
+ "why": "Windows can't save pictures of your screen for Recall.",
+ "cost": "Deletes snapshots already saved. Undo allows Recall again but can't bring them back.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+ "needs": [
+  {
+   "build": 26100
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+   "name": "DisableAIDataAnalysis",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-ai-extras",
+ "goal": "privacy",
+ "title": "Remove AI buttons from Windows and Paint",
+ "why": "Hides Click to Do and Paint's Cocreator, generative fill and Image Creator.",
+ "cost": "Those features stop working.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "relaunch",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+ "needs": [
+  {
+   "build": 22621
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+   "name": "DisableClickToDo",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+   "name": "DisableCocreator",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+   "name": "DisableGenerativeFill",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+   "name": "DisableImageCreator",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-suggested-apps",
+ "goal": "cleanup",
+ "title": "Stop ads and suggested apps",
+ "why": "No more surprise app installs, or tips and promotions in Start, Settings and the lock screen.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SilentInstalledAppsEnabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SubscribedContent-338387Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SubscribedContent-338388Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SubscribedContent-338389Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SubscribedContent-353694Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+   "name": "SubscribedContent-353696Enabled",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-widgets",
+ "goal": "cleanup",
+ "title": "Remove the widgets board",
+ "why": "Takes the news and weather board off the taskbar and stops it running.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-newsandinterests",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Dsh",
+   "name": "AllowNewsAndInterests",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "edge-closes",
+ "goal": "cleanup",
+ "title": "Let Edge close fully",
+ "why": "Edge stops starting with Windows and stops running after you close it.",
+ "cost": "Edge opens a little slower the first time.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "relaunch",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/startupboostenabled",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+   "name": "StartupBoostEnabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+   "name": "BackgroundModeEnabled",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "unused-apps",
+ "goal": "cleanup",
+ "title": "Remove apps most people never open",
+ "why": "Removes News, Solitaire, Clipchamp, Feedback Hub and Dev Home from your account. Windows keeps a copy, so undo reinstalls them.",
+ "cost": "Undo brings back the apps, but not data stored in them.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "preference",
+ "source": "https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage",
+ "actions": [
+  {
+   "do": "remove_app",
+   "name": "Microsoft.BingNews"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.MicrosoftSolitaireCollection"
+  },
+  {
+   "do": "remove_app",
+   "name": "Clipchamp.Clipchamp"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.WindowsFeedbackHub"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.Windows.DevHome"
+  }
+ ]
+},
+{
+ "id": "extra-apps",
+ "goal": "cleanup",
+ "title": "Remove Copilot, Teams, Outlook and Phone Link",
+ "why": "Also removes Weather, Get Help and To Do from your account.",
+ "cost": "Undo brings back the apps, but you'll have to sign in to them again.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "preference",
+ "source": "https://learn.microsoft.com/en-us/powershell/module/appx/remove-appxpackage",
+ "actions": [
+  {
+   "do": "remove_app",
+   "name": "Microsoft.Copilot"
+  },
+  {
+   "do": "remove_app",
+   "name": "MSTeams"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.OutlookForWindows"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.YourPhone"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.BingWeather"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.GetHelp"
+  },
+  {
+   "do": "remove_app",
+   "name": "Microsoft.Todos"
+  }
+ ]
+},
+{
+ "id": "no-onedrive",
+ "goal": "cleanup",
+ "title": "Turn off OneDrive",
+ "why": "Stops OneDrive from syncing and starting. Files already on this PC stay where they are.",
+ "cost": "Files that are only in the cloud won't open from File Explorer.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "sign_in",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive",
+   "name": "DisableFileSyncNGSC",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-vendor-installs",
+ "goal": "cleanup",
+ "title": "Block apps that install themselves with hardware",
+ "why": "Stops motherboards and accessories from adding their own software.",
+ "cost": "You'll need to install lighting and control apps yourself. On some laptops this also blocks theft tracking.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager",
+   "name": "DisableWpbtExecution",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Metadata",
+   "name": "PreventDeviceMetadataFromNetwork",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Installer",
+   "name": "DisableCoInstallers",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "full-shutdown",
+ "goal": "cleanup",
+ "title": "Shut down fully",
+ "why": "Turns off Fast Startup, so shutting down clears Windows' memory the way a restart does.",
+ "cost": "Startup takes a few seconds longer.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/fast-startup-causes-system-hibernation-shutdown-fail",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+   "name": "HiberbootEnabled",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-indexing",
+ "goal": "cleanup",
+ "title": "Turn off search indexing",
+ "why": "Stops Windows from scanning your files in the background.",
+ "cost": "File searches get much slower, and Outlook search can stop working.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "WSearch",
+   "start": 4
+  }
+ ]
+},
+{
+ "id": "classic-menu",
+ "goal": "look",
+ "title": "Bring back the full right-click menu",
+ "why": "Shows every option at once instead of hiding them behind 'Show more options'.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "needs": [
+  {
+   "build": 22000
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+   "name": "",
+   "text": ""
+  }
+ ]
+},
+{
+ "id": "dark-mode",
+ "goal": "look",
+ "title": "Use dark mode",
+ "why": "Dark apps, taskbar and Start menu.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+   "name": "AppsUseLightTheme",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+   "name": "SystemUsesLightTheme",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "file-extensions",
+ "goal": "look",
+ "title": "Show file extensions",
+ "why": "See that a file is really .pdf and not .pdf.exe.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+   "name": "HideFileExt",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "hidden-files",
+ "goal": "look",
+ "title": "Show hidden files",
+ "why": "Shows files and folders Windows normally hides.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+   "name": "Hidden",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "open-this-pc",
+ "goal": "look",
+ "title": "Open File Explorer to This PC",
+ "why": "Starts with your drives instead of recent files.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+   "name": "LaunchTo",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "end-task",
+ "goal": "look",
+ "title": "Add End task to the taskbar",
+ "why": "Right-click a frozen app to close it.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "needs": [
+  {
+   "build": 22631
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+   "name": "TaskbarEndTask",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-task-view",
+ "goal": "look",
+ "title": "Hide the Task View button",
+ "why": "Frees space on the taskbar. Windows+Tab still works.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+   "name": "ShowTaskViewButton",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "instant-menus",
+ "goal": "look",
+ "title": "Open menus instantly",
+ "why": "Removes the 0.4 second wait before submenus open.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "sign_in",
+ "basis": "preference",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Control Panel\\Desktop",
+   "name": "MenuShowDelay",
+   "text": "0"
+  }
+ ]
+},
+{
+ "id": "no-memory-integrity",
+ "goal": "security",
+ "title": "Turn off Memory Integrity",
+ "why": "Memory Integrity checks drivers inside a small virtual machine, and that can cost some performance in games. Older processors lose the most.",
+ "cost": "Malicious drivers get an easier way into Windows. Valorant and FACEIT can refuse to start.",
+ "recommended": false,
+ "risk": "security",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity",
+ "blocked_by": [
+  "vanguard",
+  "faceit"
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+   "name": "Enabled",
+   "dword": 0
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
+   "name": "EnableVirtualizationBasedSecurity",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-cpu-mitigations",
+ "goal": "security",
+ "title": "Turn off processor security fixes",
+ "why": "Removes the Spectre and Meltdown protections. Recent processors handle these in hardware and gain little.",
+ "cost": "A web page or app could read data it shouldn't. Only for a PC with no private data.",
+ "recommended": false,
+ "risk": "security",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://support.microsoft.com/en-us/topic/kb4073119-windows-client-guidance-for-it-pros-to-protect-against-silicon-based-microarchitectural-and-speculative-execution-side-channel-vulnerabilities-35820a8a-ae13-1299-88cc-357f104f5b11",
+ "blocked_by": [
+  "vanguard",
+  "faceit"
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+   "name": "FeatureSettingsOverride",
+   "dword": 3
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+   "name": "FeatureSettingsOverrideMask",
+   "dword": 3
+  }
+ ]
+}
+]

@@ -1,0 +1,161 @@
+{
+  "oxide": {
+    "label": "Oxide Haze",
+    "scheme": "dark",
+    "shader": {
+      "ladder": [
+        "#3A404E",
+        "#A19D98",
+        "#E2D8C7",
+        "#747883",
+        "#232836"
+      ],
+      "shape": 0,
+      "range": [
+        0.0,
+        1.0
+      ],
+      "exposure": 0.74,
+      "mode": 0,
+      "grain": 0.05,
+      "light": [
+        0.86,
+        -0.08
+      ],
+      "angle": 0.72,
+      "spread": 0.62
+    },
+    "tokens": {
+      "hero-deep": "#232836",
+      "hero-fg": "#E2D8C7",
+      "hero-fg-2": "#C9C1B4",
+      "cta-bg": "#E2D8C7",
+      "cta-fg": "#232836",
+      "paper-bg": "#E2D8C7",
+      "paper-fg": "#232836",
+      "paper-fg-2": "#3A404E",
+      "paper-fg-3": "#525764",
+      "paper-line": "#A19D98",
+      "paper-accent": "#7C2D32",
+      "deep-bg": "#232836",
+      "deep-fg": "#E2D8C7",
+      "deep-fg-2": "#A19D98",
+      "deep-fg-3": "#8B8E97",
+      "deep-accent": "#C57B71",
+      "signal": "#7C2D32",
+      "screen-bg": "#1A1E29",
+      "screen-fg": "#E2D8C7",
+      "selection-bg": "#7C2D32",
+      "selection-fg": "#E2D3CE",
+      "focus-paper": "#7C2D32",
+      "focus-deep": "#C57B71",
+      "focus-hero": "#C57B71"
+    }
+  },
+  "moon": {
+    "label": "Moon Haze",
+    "scheme": "light",
+    "shader": {
+      "ladder": [
+        "#3A404E",
+        "#A19D98",
+        "#E2D8C7",
+        "#747883",
+        "#232836"
+      ],
+      "shape": 0,
+      "range": [
+        0.3,
+        0.66
+      ],
+      "exposure": 1.0,
+      "mode": 0,
+      "grain": 0.05,
+      "light": [
+        0.78,
+        0.02
+      ],
+      "angle": 0.62,
+      "spread": 0.36
+    },
+    "tokens": {
+      "hero-deep": "#A19D98",
+      "hero-fg": "#232836",
+      "hero-fg-2": "#2A2F3B",
+      "cta-bg": "#232836",
+      "cta-fg": "#E2D8C7",
+      "paper-bg": "#E2D8C7",
+      "paper-fg": "#232836",
+      "paper-fg-2": "#3A404E",
+      "paper-fg-3": "#525764",
+      "paper-line": "#A19D98",
+      "paper-accent": "#3A404E",
+      "deep-bg": "#3A404E",
+      "deep-fg": "#E2D8C7",
+      "deep-fg-2": "#C3BDB3",
+      "deep-fg-3": "#A19D98",
+      "deep-accent": "#E2D8C7",
+      "signal": "#232836",
+      "screen-bg": "#232836",
+      "screen-fg": "#E2D8C7",
+      "selection-bg": "#3A404E",
+      "selection-fg": "#E2D8C7",
+      "focus-paper": "#232836",
+      "focus-deep": "#E2D8C7",
+      "focus-hero": "#232836"
+    }
+  },
+  "shrine": {
+    "label": "Shrine Gate",
+    "scheme": "dark",
+    "shader": {
+      "ladder": [
+        "#10121E",
+        "#2D1827",
+        "#7C2D32",
+        "#C57B71",
+        "#E2D3CE"
+      ],
+      "shape": 1,
+      "range": [
+        0.0,
+        0.92
+      ],
+      "exposure": 1.0,
+      "mode": 1,
+      "grain": 0.02,
+      "light": [
+        0.8,
+        1.12
+      ],
+      "angle": 0.0,
+      "spread": 0.86
+    },
+    "tokens": {
+      "hero-deep": "#10121E",
+      "hero-fg": "#E2D3CE",
+      "hero-fg-2": "#C9B4AE",
+      "cta-bg": "#E2D3CE",
+      "cta-fg": "#10121E",
+      "paper-bg": "#2D1827",
+      "paper-fg": "#E2D3CE",
+      "paper-fg-2": "#CDB7B1",
+      "paper-fg-3": "#A98F8C",
+      "paper-line": "#5E3A4A",
+      "paper-accent": "#D98F84",
+      "deep-bg": "#10121E",
+      "deep-fg": "#E2D3CE",
+      "deep-fg-2": "#B8A5A3",
+      "deep-fg-3": "#8D7F86",
+      "deep-accent": "#C57B71",
+      "signal": "#7C2D32",
+      "screen-bg": "#0B0C15",
+      "screen-fg": "#E2D3CE",
+      "selection-bg": "#C57B71",
+      "selection-fg": "#10121E",
+      "focus-paper": "#D98F84",
+      "focus-deep": "#C57B71",
+      "focus-hero": "#C57B71"
+    }
+  }
+}

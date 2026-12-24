@@ -1,0 +1,66 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: -D warnings
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts parse in the PowerShell that Windows ships
+        shell: powershell
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 crates, site/public | ForEach-Object {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            $errors | ForEach-Object { Write-Host $_; $bad++ }
+          }
+          exit $bad
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+      - name: Apply and undo every rule on this machine
+        run: cargo test -p stratum-core -- --ignored --nocapture
+      - run: cargo build --release
+      - name: The real commands, on real Windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $s = './target/release/stratum.exe'
+          & $s plan
+          & $s apply file-extensions
+          & $s status
+          & $s undo
+          & $s drivers --seconds 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stratum-windows-x64
+          path: |
+            target/release/stratum.exe
+            target/release/stratum-gui.exe
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm run contrast

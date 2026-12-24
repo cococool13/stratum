@@ -255,7 +255,7 @@ impl Skin {
             (true, false) => [
                 (0.0, p.surface),
                 (0.55, p.background),
-                (1.0, p.background.mix(state, 0.22)),
+                (1.0, p.background.mix(state, 0.10)),
             ],
             (false, _) => [
                 (0.0, p.background),
@@ -278,7 +278,8 @@ impl Skin {
 
         if p.grain_alpha > 0.0 {
             // Texel alpha is uniform in 0..1, so twice the target gives the stated mean strength.
-            let strength = ((p.grain_alpha * 2.0).min(1.0) * 255.0) as u8;
+            // A quarter of the site's grain: small text sits on this all day.
+            let strength = ((p.grain_alpha * 0.5).min(1.0) * 255.0) as u8;
             self.tile(
                 &painter,
                 &self.grain,
@@ -288,13 +289,12 @@ impl Skin {
                 strength,
             );
         } else if p.scanline_triad_px > 0 {
-            self.paint_scanlines(&painter, rect, 0.55);
+            self.paint_scanlines(&painter, rect, 0.16);
         }
     }
 
-    /// CRT phosphor triads over `rect`. Used canvas-wide in Shrine Gate and inside telemetry
-    /// cells elsewhere.
-    pub fn paint_scanlines(&self, painter: &Painter, rect: Rect, strength: f32) {
+    /// CRT phosphor triads over `rect`.
+    fn paint_scanlines(&self, painter: &Painter, rect: Rect, strength: f32) {
         if self.p.scanline_triad_px == 0 {
             return;
         }

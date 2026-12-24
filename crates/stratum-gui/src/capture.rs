@@ -1,30 +1,22 @@
 //! `--capture <dir>`: a smoke run that walks every view in every theme, saves a screenshot of
-//! each, and exits. It never saves the theme and never leaves dry run.
+//! each, and exits. It never saves the theme, and it only runs on the example PC.
 
 use std::path::PathBuf;
 
 use eframe::egui::{self, ColorImage, Context};
+use stratum_core::catalog::Goal;
 use stratum_theme::ThemeId;
 
 use crate::app::{App, View};
+use crate::worker::Job;
 
-const SCENES: [&str; 8] = [
-    "home",
-    "preview",
-    "telemetry",
-    "matrix",
-    "tier4",
-    "ledger",
-    "system",
-    "palette",
-];
+const SCENES: [&str; 6] = ["home", "rules", "applied", "drivers", "image", "history"];
 
 pub struct Capture {
     dir: PathBuf,
     step: usize,
     scene_started: Option<f64>,
     requested: bool,
-    pub saved: Vec<PathBuf>,
 }
 
 /// Uncompressed 24-bit BMP, written by hand so the binary carries no image encoder.
@@ -62,58 +54,42 @@ impl Capture {
             step: 0,
             scene_started: None,
             requested: false,
-            saved: Vec::new(),
         }
     }
 
+    /// Sets the scene. Some scenes do real work on the example PC first.
     fn stage(app: &mut App, ctx: &Context, theme: ThemeId, scene: &str) {
         app.set_theme(ctx, theme);
-        app.pal.open = false;
-        app.preview_open = false;
+        app.open = None;
+        app.picked = None;
+        app.view = match scene {
+            "drivers" => View::Drivers,
+            "image" => View::Image,
+            "history" => View::History,
+            _ => View::Tune,
+        };
         match scene {
-            "home" => app.view = View::Home,
-            "preview" => {
-                app.view = View::Home;
-                app.preview_open = true;
-                app.run_plan(ctx);
+            "home" => app.choice.clear(),
+            "rules" => {
+                app.open = Some(Goal::Games);
+                app.picked = Some("cores-awake".into());
             }
-            "telemetry" => app.view = View::Telemetry,
-            "matrix" => {
-                app.view = View::Matrix;
-                app.max_tier = stratum_types::RiskTier::Tier2FeatureTradeoff;
-                app.resolve();
+            "applied" => {
+                let (on, off) = app.pending();
+                app.send(Job::Change { on, off });
             }
-            "tier4" => {
-                app.view = View::Matrix;
-                app.max_tier = stratum_types::RiskTier::Tier4ExtremeRed;
-                app.tier_filter = 4;
-                app.resolve();
-            }
-            "ledger" => {
-                app.view = View::Ledger;
-                app.tier_filter = 0;
-                app.max_tier = stratum_types::RiskTier::Tier2FeatureTradeoff;
-                app.resolve();
-                app.ledger_scrub = 21;
-            }
-            "system" => {
-                app.view = View::System;
-                app.section = 1;
-            }
-            _ => {
-                app.view = View::Home;
-                app.pal.open = true;
-                app.pal.query = "@usb".into();
-                app.pal.cursor = 0;
-                app.pal.focus_pending = true;
-            }
+            "drivers" => app.send(Job::Drivers),
+            _ => {}
         }
     }
 
     pub fn drive(&mut self, app: &mut App, ctx: &Context) {
         ctx.request_repaint();
         let total = ThemeId::ALL.len() * SCENES.len();
-        if self.step >= total {
+        if app.look.is_none() {
+            return;
+        }
+        if self.step >= total || stratum_core::REAL {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -125,9 +101,7 @@ impl Capture {
             self.scene_started = Some(now);
             return;
         };
-        // Let glides settle; telemetry also waits for a few live samples.
-        let settle = if scene == "telemetry" { 4.0 } else { 0.9 };
-        if now - started < settle {
+        if now - started < 0.7 || app.busy.is_some() {
             return;
         }
         if !self.requested {
@@ -146,7 +120,7 @@ impl Capture {
             match std::fs::create_dir_all(&self.dir)
                 .and_then(|()| std::fs::write(&path, bmp_bytes(&image)))
             {
-                Ok(()) => self.saved.push(path),
+                Ok(()) => {}
                 Err(e) => eprintln!("stratum-gui: could not write {}: {e}", path.display()),
             }
             self.step += 1;

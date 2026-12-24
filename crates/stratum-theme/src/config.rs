@@ -65,7 +65,7 @@ impl ThemeConfig {
     /// The file body, with the comments that make it editable by hand.
     pub fn to_toml(&self) -> String {
         let mut out = String::from(
-            "# Stratum skin. Read by both `stratum` (CLI and watch TUI) and `stratum-gui`.\n\
+            "# Stratum skin. Read by `stratum` and `stratum-gui`.\n\
              # theme: oxide-haze | moon-haze | shrine-gate\n",
         );
         out.push_str(&format!("theme = \"{}\"\n\n", self.theme.slug()));
@@ -73,7 +73,6 @@ impl ThemeConfig {
             "# Optional hex overrides on top of the named theme. Tokens:\n\
              # background surface elevated hairline ink_primary ink_secondary ink_muted\n\
              # accent accent_hot on_accent safe caution warning danger\n\
-             # `stratum theme show` reports the contrast of the result.\n\
              [overrides]\n",
         );
         if self.overrides.is_empty() {

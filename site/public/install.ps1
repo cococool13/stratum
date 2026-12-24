@@ -9,7 +9,7 @@
   irm https://stratum-os.pages.dev/install.ps1 | iex
 #>
 param(
-  [string]$Version = "v0.1.1",
+  [string]$Version = "v0.2.0",
   [string]$InstallDir = "$env:LOCALAPPDATA\Stratum\bin",
   [switch]$NoPathModify
 )
@@ -63,10 +63,10 @@ try {
   $ExePath = Join-Path $InstallDir "stratum.exe"
   $GuiPath = Join-Path $InstallDir "stratum-gui.exe"
   Write-Host "[Stratum] Installed:"
-  Write-Host "  CLI + TUI : $ExePath"
-  Write-Host "  Native GUI: $GuiPath"
+  Write-Host "  Terminal: $ExePath"
+  Write-Host "  App:      $GuiPath"
   & $ExePath --version
-  Write-Host "[Stratum] Try: stratum plan --path new --max-tier 2   |   stratum watch   |   stratum-gui"
+  Write-Host "[Stratum] Open the app with stratum-gui, or run stratum to see what it would change."
 } finally {
   Remove-Item -Recurse -Force $TmpDir -ErrorAction SilentlyContinue
 }

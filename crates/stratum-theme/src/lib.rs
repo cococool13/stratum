@@ -1,4 +1,4 @@
-//! Shared Stratum skin: one palette for the `stratum` CLI/TUI and `stratum-gui`.
+//! Shared Stratum skin: one palette for the app.
 //!
 //! Three themes, built from two approved palette ladders:
 //! Moon haze (`#3A404E #A19D98 #E2D8C7 #747883 #232836`, film grain, 5% lightness) and
@@ -6,7 +6,6 @@
 //! Tokens marked "derived" are mixes of ladder steps or status hues tuned to pass WCAG AA.
 
 mod config;
-pub mod labels;
 
 use std::fmt;
 use std::str::FromStr;
@@ -186,13 +185,13 @@ pub struct ThemePalette {
     pub accent_hot: Rgb,
     /// Text set on an `accent` fill. At least 4.5:1.
     pub on_accent: Rgb,
-    /// Tier 1.
+    /// Fine as it is.
     pub safe: Rgb,
-    /// Tier 2.
+    /// Has a cost.
     pub caution: Rgb,
-    /// Tier 3.
+    /// Needs attention.
     pub warning: Rgb,
-    /// Tier 4 and destructive controls.
+    /// Failed, or makes the PC less safe.
     pub danger: Rgb,
     /// Film grain strength as a lightness fraction (0.05 is 5%). Zero disables grain.
     pub grain_alpha: f32,
@@ -338,16 +337,6 @@ impl ThemePalette {
         };
         *slot = value;
         true
-    }
-
-    /// Risk colour for a tier code 1 to 4.
-    pub const fn tier_color(&self, tier_code: u8) -> Rgb {
-        match tier_code {
-            1 => self.safe,
-            2 => self.caution,
-            3 => self.warning,
-            _ => self.danger,
-        }
     }
 
     /// Every pair this palette promises to keep readable, with its WCAG floor.

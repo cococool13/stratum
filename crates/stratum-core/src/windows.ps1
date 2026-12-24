@@ -22,9 +22,44 @@ function Need($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code
 
 $answers = Join-Path $Work 'autounattend.xml'
 $choices = Join-Path $Work 'choices.txt'
-$files = Join-Path $Work 'iso'
-$mount = Join-Path $Work 'mount'
+$big = Join-Path $Work 'big'
+$note = Join-Path $Work 'big.txt'
 $record = Join-Path (Split-Path $Work) 'second.json'
+
+# Makes a folder that only administrators and Windows can touch, wherever it is.
+function Own($folder) {
+  New-Item -ItemType Directory $folder | Out-Null
+  icacls.exe $folder /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+  Need "Protecting $folder"
+}
+
+# Clears the big working files, including those of a build that was cut off.
+function Tidy {
+  $folders = @($big)
+  if (Test-Path $note) { $folders += Get-Content $note }
+  foreach ($folder in $folders | Select-Object -Unique | Where-Object { $_ -and (Test-Path $_) }) {
+    Get-WindowsImage -Mounted | Where-Object { $_.Path -like "$folder\*" } | ForEach-Object { Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue | Out-Null }
+    Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item $note -Force -ErrorAction SilentlyContinue
+}
+
+# Finds room for the big working files: next to Stratum if they fit, or else on the emptiest drive.
+function Room($need) {
+  Tidy
+  $own = (Split-Path $Work -Qualifier).TrimEnd(':')
+  $drives = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -eq 'NTFS' } | Sort-Object SizeRemaining -Descending)
+  $pick = @($drives | Where-Object { $_.DriveLetter -eq $own -and $_.SizeRemaining -ge $need }) + $drives | Select-Object -First 1
+  if ($pick.SizeRemaining -lt $need) {
+    throw "This needs $([int]($need / 1GB)) GB free on one drive. $($pick.DriveLetter): has the most, with $([int]($pick.SizeRemaining / 1GB)) GB."
+  }
+  if ($pick.DriveLetter -ne $own) {
+    # A name nobody can prepare in advance, because anyone can write to the root of a data drive.
+    $script:big = "$($pick.DriveLetter):\Stratum work $([guid]::NewGuid().ToString('N'))"
+    $script:big | Set-Content $note -Encoding Unicode
+  }
+  Own $script:big
+}
 
 function DiskPart($lines) {
   $script = Join-Path $Work 'diskpart.txt'
@@ -89,7 +124,7 @@ function Customize($root) {
   }
   if ($Drivers) {
     Say "Adding this PC's drivers"
-    $own = Join-Path $Work 'drivers'
+    $own = Join-Path $big 'drivers'
     New-Item -ItemType Directory -Force $own | Out-Null
     Export-WindowsDriver -Online -Destination $own | Out-Null
     if (Get-ChildItem $own -Recurse -Filter *.inf) { Add-WindowsDriver -Path $root -Driver $own -Recurse | Out-Null }
@@ -124,15 +159,11 @@ function FromIso([scriptblock]$body) {
 }
 
 function MakeIso {
+  Room 25GB
+  $files = Join-Path $big 'iso'
+  $mount = Join-Path $big 'mount'
   $wim = Join-Path $files 'sources\install.wim'
-  $drive = Split-Path $Work -Qualifier
-  $free = (Get-PSDrive -Name $drive.TrimEnd(':')).Free
-  if ($free -lt 25GB) { throw "Building needs 25 GB free on $drive. There is $([int]($free / 1GB)) GB." }
-
-  # A build that was cut off can leave its image mounted.
-  Get-WindowsImage -Mounted | Where-Object Path -eq $mount | ForEach-Object { Dismount-WindowsImage -Path $mount -Discard | Out-Null }
-  Remove-Item $files, $mount -Recurse -Force -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force $files, $mount | Out-Null
+  New-Item -ItemType Directory $files, $mount | Out-Null
 
   Say 'Copying Windows files'
   FromIso {
@@ -221,7 +252,8 @@ function MakeSecond {
   $base = "$folder\base.vhdx"
   $child = "$folder\windows.vhdx"
   if (Test-Path $folder) { throw "$folder already exists. Move or delete it first." }
-  New-Item -ItemType Directory $folder | Out-Null
+  Room 5GB
+  Own $folder
   $made = $null
   try {
     Say "Making a virtual disk on $drive"
@@ -293,5 +325,6 @@ try {
   Say "FAILED $($_.Exception.Message)"
   exit 1
 } finally {
-  Remove-Item $files, $mount, $answers, $choices, (Join-Path $Work 'drivers') -Recurse -Force -ErrorAction SilentlyContinue
+  Tidy
+  Remove-Item $answers, $choices -Force -ErrorAction SilentlyContinue
 }

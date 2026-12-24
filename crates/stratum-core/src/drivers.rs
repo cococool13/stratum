@@ -27,7 +27,7 @@ impl Driver {
             "amdkmdag.sys" => "AMD graphics",
             "igdkmdn64.sys" | "igdkmd64.sys" | "igdkmdnd64.sys" => "Intel graphics",
             "dxgkrnl.sys" | "dxgmms2.sys" => "Windows graphics",
-            "ndis.sys" => "Windows networking, usually the network card",
+            "ndis.sys" => "The network card",
             "tcpip.sys" => "Windows networking",
             "storport.sys" | "stornvme.sys" => "SSD and disk",
             "usbxhci.sys" | "usbport.sys" => "USB",
@@ -41,6 +41,21 @@ impl Driver {
             _ => "",
         }
     }
+}
+
+/// Adds what a later listen heard to an earlier one, the worst first.
+pub fn merge(all: &mut Vec<Driver>, more: Vec<Driver>) {
+    for d in more {
+        match all.iter_mut().find(|a| a.name == d.name) {
+            Some(a) => {
+                a.worst_us = a.worst_us.max(d.worst_us);
+                a.total_ms += d.total_ms;
+                a.runs += d.runs;
+            }
+            None => all.push(d),
+        }
+    }
+    all.sort_by(|a, b| b.worst_us.total_cmp(&a.worst_us));
 }
 
 /// Listens for `length` and returns every driver seen, the worst first.
@@ -88,9 +103,8 @@ mod etw {
     use windows_sys::Win32::System::Diagnostics::Etw::{
         CloseTrace, ControlTraceW, EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_FLAG_DPC,
         EVENT_TRACE_FLAG_INTERRUPT, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE,
-        EVENT_TRACE_SYSTEM_LOGGER_MODE, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
-        PROCESS_TRACE_MODE_RAW_TIMESTAMP, PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW,
-        WNODE_FLAG_TRACED_GUID,
+        EVENT_TRACE_SYSTEM_LOGGER_MODE, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_RAW_TIMESTAMP,
+        PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, WNODE_FLAG_TRACED_GUID,
     };
     use windows_sys::Win32::System::Performance::QueryPerformanceFrequency;
     use windows_sys::Win32::System::ProcessStatus::{K32EnumDeviceDrivers, K32GetDeviceDriverBaseNameW};
@@ -179,7 +193,9 @@ mod etw {
             ERROR_SUCCESS => {}
             ERROR_ACCESS_DENIED => return Err("Checking drivers needs administrator rights".into()),
             ERROR_ALREADY_EXISTS => return Err("Another driver check is running".into()),
-            n => return Err(format!("Windows wouldn't start the driver check (error {n})")),
+            n => {
+                return Err(format!("Windows wouldn't start the driver check (error {n})"));
+            }
         }
         let result = consume(length);
         let lost = Session::stop();

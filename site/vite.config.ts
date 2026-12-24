@@ -1,9 +1,21 @@
-import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 
-export default defineConfig({
+// `--mode app` builds the interface that goes inside stratum-gui: three files with fixed names.
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  build: { target: "es2022" },
-  // The rules live with the app, so the site can't fall behind it.
-  server: { fs: { allow: [".."] } },
-});
+  build:
+    mode === "app"
+      ? {
+          target: "es2022",
+          outDir: "dist-app",
+          copyPublicDir: false,
+          modulePreload: false,
+          assetsInlineLimit: 1e6,
+          rollupOptions: {
+            input: "app.html",
+            output: { entryFileNames: "app.js", assetFileNames: "app[extname]", codeSplitting: false },
+          },
+        }
+      : { target: "es2022" },
+}));

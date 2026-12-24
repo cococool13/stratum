@@ -70,11 +70,9 @@ impl SimHost {
 
     fn norm(slot: &Slot) -> Slot {
         match slot {
-            Slot::Registry { hive, key, name } => Slot::Registry {
-                hive: *hive,
-                key: key.to_ascii_lowercase(),
-                name: name.to_ascii_lowercase(),
-            },
+            Slot::Registry { hive, key, name } => {
+                Slot::Registry { hive: *hive, key: key.to_ascii_lowercase(), name: name.to_ascii_lowercase() }
+            }
             other => other.clone(),
         }
     }
@@ -115,9 +113,16 @@ impl SimHost {
                 _ => {}
             }
         }
-        for (n, card) in Pc::example().ethernet.iter().enumerate() {
-            let class = format!(r"{{4d36e972-e325-11ce-bfc1-08002be10318}}\{n:04}");
-            let reg = |key: String, name: &str| Slot::Registry { hive: Hive::Hklm, key, name: name.into() };
+        let pc = Pc::example();
+        for d in &pc.displays {
+            host.set(Slot::Refresh { display: d.device.clone() }, Value::number(d.hz));
+        }
+        let reg = |key: String, name: &str| Slot::Registry { hive: Hive::Hklm, key, name: name.into() };
+        for (class, card) in [
+            ("{4d36e972-e325-11ce-bfc1-08002be10318}", &pc.ethernet[0]),
+            ("{4d36e968-e325-11ce-bfc1-08002be10318}", &pc.gpus[0]),
+        ] {
+            let class = format!(r"{class}\0000");
             host.set(reg(format!(r"SYSTEM\CurrentControlSet\Enum\{}", card.path), "Driver"), Value::string(&class));
             host.set(reg(format!(r"SYSTEM\CurrentControlSet\Control\Class\{class}"), "*EEE"), Value::string("1"));
         }
@@ -132,7 +137,9 @@ impl Host for SimHost {
         match self.slots.get(&Self::norm(slot)) {
             Some(v) => Ok(v.clone()),
             None => match slot {
-                Slot::Registry { .. } | Slot::Boot { .. } | Slot::App { .. } => Ok(Value::Absent),
+                Slot::Registry { .. } | Slot::Boot { .. } | Slot::App { .. } | Slot::ScanSkip { .. } | Slot::Keeper => {
+                    Ok(Value::Absent)
+                }
                 _ => Err(HostError::Missing),
             },
         }
@@ -155,21 +162,18 @@ impl Host for SimHost {
     }
 
     fn missing_key(&self, slot: &Slot) -> Option<String> {
-        let Slot::Registry { hive, key, .. } = slot else { return None };
-        ancestors(key)
-            .take_while(|k| !self.keys.contains(&(*hive, k.to_ascii_lowercase())))
-            .last()
-            .map(str::to_string)
+        let Slot::Registry { hive, key, .. } = slot else {
+            return None;
+        };
+        ancestors(key).take_while(|k| !self.keys.contains(&(*hive, k.to_ascii_lowercase()))).last().map(str::to_string)
     }
 
     fn prune(&mut self, hive: Hive, key: &str, top: &str) -> Result<(), HostError> {
         for k in ancestors(key).take_while(|k| is_within(k, top)) {
             let k = k.to_ascii_lowercase();
             let holds_key = self.keys.iter().any(|(h, o)| *h == hive && *o != k && is_within(o, &k));
-            let holds_value = self
-                .slots
-                .keys()
-                .any(|s| matches!(s, Slot::Registry { hive: h, key, .. } if *h == hive && *key == k));
+            let holds_value =
+                self.slots.keys().any(|s| matches!(s, Slot::Registry { hive: h, key, .. } if *h == hive && *key == k));
             if holds_key || holds_value {
                 break;
             }

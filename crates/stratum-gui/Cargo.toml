@@ -10,9 +10,14 @@ path = "src/main.rs"
 
 [dependencies]
 stratum-core = { path = "../stratum-core" }
-stratum-theme = { path = "../stratum-theme" }
 chrono.workspace = true
-eframe = { version = "0.31", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+serde.workspace = true
+serde_json.workspace = true
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]
 workspace = true

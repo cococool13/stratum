@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -29,6 +30,12 @@ jobs:
             $errors | ForEach-Object { Write-Host $_; $bad++ }
           }
           exit $bad
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the interface that goes inside the app
+        working-directory: site
+        run: npm ci && npm run build:app
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
       - name: Apply and undo every rule on this machine
@@ -44,12 +51,65 @@ jobs:
           & $s status
           & $s undo
           & $s drivers --seconds 5
+          & $s pc
+          & $s bench
+          Set-Content choices.txt 'file-extensions'
+          & $s apply --file choices.txt
+          & $s apply --changed-back
+          & $s undo
+      - name: Open the app and take its picture
+        run: |
+          $app = Start-Process ./target/release/stratum-gui.exe -PassThru
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+          $picture.Save("$PWD/app.png")
+          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+          [void]$app.CloseMainWindow()
+          if (-not $app.WaitForExit(30000)) { throw 'The app did not close' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-picture
+          path: app.png
       - uses: actions/upload-artifact@v4
         with:
           name: stratum-windows-x64
           path: |
             target/release/stratum.exe
             target/release/stratum-gui.exe
+  # Slow, so it only runs on pull requests labelled `image`.
+  image:
+    if: contains(github.event.pull_request.labels.*.name, 'image')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release -p stratum-cli
+      - name: Get Microsoft's evaluation ISO
+        run: curl.exe -fsSL -o C:\win.iso "https://go.microsoft.com/fwlink/?linkid=2289031&clcid=0x409&culture=en-us&country=us"
+      - name: Build an installer
+        run: |
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, Free
+          ./target/release/stratum.exe image --iso C:\win.iso --out C:\mine.iso --lean --old-pc
+          if ($LASTEXITCODE) { exit 1 }
+          $drive = (Mount-DiskImage C:\mine.iso -PassThru | Get-Volume).DriveLetter
+          if (-not (Test-Path "${drive}:\autounattend.xml")) { throw 'No answer file' }
+          Get-WindowsImage -ImagePath "${drive}:\sources\install.wim"
+          Dismount-DiskImage C:\mine.iso | Out-Null
+          Remove-Item C:\mine.iso
+      - name: Make a second Windows, start it over, and delete it
+        run: |
+          foreach ($do in @('make', '--iso', 'C:\win.iso'), @('reset'), @('remove')) {
+            ./target/release/stratum.exe second @do
+            if ($LASTEXITCODE) { exit 1 }
+            bcdedit /enum osloader
+          }
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 10

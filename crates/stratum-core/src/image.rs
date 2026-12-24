@@ -1,5 +1,6 @@
-//! Builds a Windows installer with your choices already in it. The starting point is always an ISO
-//! from Microsoft, and only steps Microsoft supports are used, so updates keep working.
+//! Makes a custom Windows with your choices already in it, as an installer or as a second Windows on
+//! this PC. The starting point is always an ISO from Microsoft, and only steps Microsoft supports are
+//! used, so updates keep working.
 
 use std::path::{Path, PathBuf};
 
@@ -13,13 +14,18 @@ pub const DOWNLOAD: &str = "https://www.microsoft.com/software-download/windows1
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Image {
     pub iso: PathBuf,
-    pub out: PathBuf,
+    /// The installer to write. Left out, it becomes a second Windows on this PC.
+    pub out: Option<PathBuf>,
     /// As Windows names it, such as "Windows 11 Pro".
     pub edition: String,
     /// The local account Setup creates. It has no password until you set one.
     pub account: String,
     /// Copy this PC's drivers in, so the network works on the first start.
     pub drivers: bool,
+    /// Also leave out OneDrive, old media and document tools, and leftover update files.
+    pub lean: bool,
+    /// Let Setup run on a PC without TPM 2.0 or Secure Boot.
+    pub old_pc: bool,
     pub rules: Vec<String>,
 }
 
@@ -44,7 +50,7 @@ impl Image {
         if !iso(&self.iso) || !self.iso.is_file() {
             return Some("Choose the Windows ISO you downloaded from Microsoft".into());
         }
-        if !iso(&self.out) || self.out == self.iso {
+        if self.out.as_ref().is_some_and(|out| !iso(out) || *out == self.iso) {
             return Some("Choose a new .iso file to save to".into());
         }
         None
@@ -52,10 +58,8 @@ impl Image {
 
     /// The answer file that finishes Setup and applies the chosen rules at the first sign-in.
     pub fn answers(&self) -> String {
-        let command = format!(r#""C:\Program Files\Stratum\stratum.exe" apply {}"#, self.rules.join(" "));
-        include_str!("unattend.xml")
-            .replace("{account}", &escape(self.account.trim()))
-            .replace("{command}", &escape(command.trim_end()))
+        let old = if self.old_pc && self.out.is_some() { include_str!("oldpc.xml") } else { "" };
+        include_str!("unattend.xml").replace("{oldpc}\n", old).replace("{account}", &escape(self.account.trim()))
     }
 
     /// Apps the chosen rules remove. In an image they are left out altogether.
@@ -68,63 +72,98 @@ impl Image {
             .collect()
     }
 
-    /// Builds the ISO and reports each step as it starts.
+    /// Makes the ISO or the second Windows, and reports each step as it starts.
     #[cfg(windows)]
     pub fn build(&self, step: &mut dyn FnMut(&str)) -> Result<(), String> {
-        use std::io::{BufRead, BufReader};
-        use std::process::Stdio;
         if let Some(why) = self.problem() {
             return Err(why);
         }
         let say = |e: std::io::Error| e.to_string();
-        let work = crate::ledger::default_path().with_file_name("image");
+        let work = crate::ledger::home().join("work");
         std::fs::create_dir_all(&work).map_err(say)?;
-        let script = work.join("image.ps1");
-        // The byte order mark tells Windows PowerShell that the file is UTF-8.
-        std::fs::write(&script, format!("\u{feff}{}", include_str!("image.ps1"))).map_err(say)?;
         std::fs::write(work.join("autounattend.xml"), self.answers()).map_err(say)?;
+        std::fs::write(work.join("choices.txt"), self.rules.join("\r\n")).map_err(say)?;
         let stratum = std::env::current_exe().map_err(say)?.with_file_name("stratum.exe");
         if !stratum.is_file() {
             return Err("stratum.exe has to sit next to this program".into());
         }
-        let mut run = crate::win::command(r"WindowsPowerShell\v1.0\powershell.exe");
-        run.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
-        run.arg("-Iso").arg(&self.iso).arg("-Out").arg(&self.out).arg("-Work").arg(&work);
-        run.arg("-Stratum").arg(&stratum).args(["-Edition", &self.edition, "-Apps", &self.apps().join(",")]);
-        if self.drivers {
-            run.arg("-Drivers");
+        let mut args: Vec<std::ffi::OsString> = vec!["-Edition".into(), (&self.edition).into()];
+        args.extend(["-Apps".into(), self.apps().join(",").into()]);
+        args.extend(["-Iso".into(), (&self.iso).into(), "-Stratum".into(), stratum.into()]);
+        if let Some(out) = &self.out {
+            args.extend(["-Out".into(), out.into()]);
         }
-        if self.rules.iter().any(|r| r == "no-suggested-apps") {
-            run.arg("-Quiet");
-        }
-        let mut child = run.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(say)?;
-        let mut why = None;
-        for line in child.stdout.take().into_iter().flat_map(|out| BufReader::new(out).lines()) {
-            let line = line.map_err(say)?;
-            match line.strip_prefix("FAILED ") {
-                Some(text) => why = Some(text.to_string()),
-                None => step(&line),
+        let quiet = self.rules.iter().any(|r| r == "no-suggested-apps");
+        for (on, name) in [(self.drivers, "-Drivers"), (quiet, "-Quiet"), (self.lean, "-Lean")] {
+            if on {
+                args.push(name.into());
             }
         }
-        match child.wait().map_err(say)?.success() {
-            true => Ok(()),
-            false => Err(why.unwrap_or_else(|| "The build stopped without saying why".into())),
-        }
+        script(if self.out.is_some() { "iso" } else { "second" }, args, step)
     }
 
     #[cfg(not(windows))]
     pub fn build(&self, _step: &mut dyn FnMut(&str)) -> Result<(), String> {
-        Err(self.problem().unwrap_or_else(|| "Building an image needs Windows".into()))
+        Err(self.problem().unwrap_or_else(|| "Making a custom Windows needs Windows".into()))
     }
 }
 
-/// Asks for an ISO with the usual Windows file dialog.
 #[cfg(windows)]
-pub fn pick_iso() -> Option<PathBuf> {
+fn script(make: &str, more: Vec<std::ffi::OsString>, step: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let work = crate::ledger::home().join("work");
+    let args = ["-Make".into(), make.into(), "-Work".into(), work.into()].into_iter().chain(more).collect::<Vec<_>>();
+    crate::script::run("windows.ps1", include_str!("windows.ps1"), &args, step).map(|_| ())
+}
+
+/// The second Windows on this PC, which starts from a virtual disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Second {
+    /// Its start entry.
+    pub entry: String,
+    pub folder: PathBuf,
+    pub gb: u32,
+}
+
+impl Second {
+    pub fn find() -> Option<Self> {
+        let raw = std::fs::read(crate::ledger::home().join("second.json")).ok()?;
+        serde_json::from_slice(&raw).ok()
+    }
+
+    /// Restarts into it once. The start after that is the usual Windows again.
+    pub fn start(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            crate::win::output("bcdedit.exe", &["/bootsequence", &self.entry])?;
+            crate::win::output("shutdown.exe", &["/r", "/t", "0"]).map(|_| ())
+        }
+        #[cfg(not(windows))]
+        Err("Restarting needs Windows".into())
+    }
+
+    /// Throws away everything done in it and starts over from the clean copy.
+    pub fn reset(&self, _step: &mut dyn FnMut(&str)) -> Result<(), String> {
+        #[cfg(windows)]
+        return script("reset", Vec::new(), _step);
+        #[cfg(not(windows))]
+        Err("This needs Windows".into())
+    }
+
+    pub fn remove(&self, _step: &mut dyn FnMut(&str)) -> Result<(), String> {
+        #[cfg(windows)]
+        return script("remove", Vec::new(), _step);
+        #[cfg(not(windows))]
+        Err("This needs Windows".into())
+    }
+}
+
+/// Asks for a file with the usual Windows dialog. `kind` is an extension, such as `iso`.
+#[cfg(windows)]
+pub fn pick(what: &str, kind: &str) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW,
     };
-    let filter = crate::win::wide("Windows ISO (*.iso)\0*.iso\0");
+    let filter = crate::win::wide(&format!("{what} (*.{kind})\0*.{kind}\0"));
     let mut path = [0u16; 1024];
     // SAFETY: plain data, for which all zeroes is valid.
     let mut ask: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -138,12 +177,28 @@ pub fn pick_iso() -> Option<PathBuf> {
     picked.then(|| String::from_utf16_lossy(&path).trim_end_matches('\0').into())
 }
 
+/// Outside Windows, an example path to fill the screen with.
 #[cfg(not(windows))]
-pub fn pick_iso() -> Option<PathBuf> {
-    None
+pub fn pick(_what: &str, kind: &str) -> Option<PathBuf> {
+    let name = if kind == "iso" { "Win11_25H2_English_x64" } else { "example" };
+    Some(format!(r"C:\Users\You\Downloads\{name}.{kind}").into())
 }
 
-fn escape(text: &str) -> String {
+/// The newest Windows ISO in Downloads.
+pub fn newest_iso() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    let files = std::fs::read_dir(PathBuf::from(home).join("Downloads")).ok()?.flatten();
+    files
+        .filter(|f| {
+            let name = f.file_name().to_string_lossy().to_ascii_lowercase();
+            let windows = name.starts_with("win") || name.contains("windows") || name.contains("cliententerprise");
+            name.ends_with(".iso") && windows
+        })
+        .max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok())
+        .map(|f| f.path())
+}
+
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -156,10 +211,12 @@ mod tests {
     fn image() -> Image {
         Image {
             iso: "missing.iso".into(),
-            out: "out.iso".into(),
+            out: Some("out.iso".into()),
             edition: "Windows 11 Pro".into(),
             account: "Player".into(),
             drivers: true,
+            lean: true,
+            old_pc: true,
             rules: rules().iter().map(|r| r.id.clone()).collect(),
         }
     }
@@ -169,9 +226,10 @@ mod tests {
         let xml = Image { account: "R&D <1>".into(), ..image() }.answers();
         assert!(xml.contains("<Name>R&amp;D &lt;1&gt;</Name>"));
         assert!(!xml.contains("DiskConfiguration") && !xml.contains('{'));
-        let command = xml.split("<CommandLine>").nth(1).unwrap().split("</CommandLine>").next().unwrap();
-        // Windows cuts first sign-in commands off at 1024 characters.
-        assert!(command.replace("&quot;", "\"").len() <= 1024, "{}", command.len());
+        assert!(xml.contains("BypassTPMCheck"));
+        // A second Windows is unpacked, not set up, so there is no check to skip.
+        let second = Image { out: None, ..image() }.answers();
+        assert!(!second.contains("Bypass") && !second.contains('{'));
     }
 
     #[test]

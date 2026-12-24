@@ -1,40 +1,172 @@
-//! The Stratum app: one window, no web view, nothing left running after it closes.
+//! The Stratum app: one window that shows the interface from `site/src/app`. The interface can only
+//! ask for the jobs in [`worker::Job`], and loads nothing from the internet.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
-mod capture;
-mod drivers;
-mod history;
-mod image;
-mod skin;
-mod tune;
-mod widgets;
+mod view;
 mod worker;
 
-use std::path::PathBuf;
+use std::borrow::Cow;
 
-use eframe::egui;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{Window, WindowBuilder};
+use worker::{Job, News};
+use wry::http::{Request, Response};
+use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 
-/// `--capture <folder>` saves a picture of every screen, for checking the design.
-fn capture_dir(mut args: impl Iterator<Item = String>) -> Result<Option<PathBuf>, String> {
-    match (args.next().as_deref(), args.next()) {
-        (None, _) => Ok(None),
-        (Some("--capture"), Some(dir)) => Ok(Some(dir.into())),
-        _ => Err("usage: stratum-gui [--capture <folder>]".into()),
+/// Windows has no custom schemes in its web view, so it uses this name as a host instead.
+const HOME: &str = if cfg!(windows) { "http://app.localhost/" } else { "app://localhost/" };
+
+const RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+
+fn file(request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+    let (kind, body): (_, &'static [u8]) = match request.uri().path() {
+        "/" => ("text/html", include_bytes!(concat!(env!("OUT_DIR"), "/app.html"))),
+        "/app.js" => ("text/javascript", include_bytes!(concat!(env!("OUT_DIR"), "/app.js"))),
+        "/app.css" => ("text/css", include_bytes!(concat!(env!("OUT_DIR"), "/app.css"))),
+        _ => ("text/plain", b""),
+    };
+    let mut out = Response::new(Cow::Borrowed(body));
+    for (name, value) in [("content-type", kind), ("content-security-policy", RULES)] {
+        if let Ok(value) = value.parse() {
+            out.headers_mut().insert(name, value);
+        }
+    }
+    out
+}
+
+/// What the page asks the window itself for. Everything else goes to the worker.
+#[derive(serde::Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+enum Ask {
+    /// The page's own colors, for the title bar.
+    Colors {
+        back: u32,
+        text: u32,
+    },
+    Open {
+        url: String,
+    },
+}
+
+enum Tell {
+    Page(String),
+    Colors(u32, u32),
+    /// The worker has finished its last job.
+    Done,
+}
+
+fn main() {
+    if let Err(why) = run() {
+        complain(&why);
     }
 }
 
-fn main() -> eframe::Result<()> {
-    let capture = capture_dir(std::env::args().skip(1)).unwrap_or_else(|usage| {
-        eprintln!("{usage}");
-        std::process::exit(2);
+fn run() -> Result<(), String> {
+    let events = EventLoopBuilder::<Tell>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title("Stratum")
+        .with_inner_size(LogicalSize::new(1180.0, 800.0))
+        .with_min_inner_size(LogicalSize::new(760.0, 560.0))
+        .with_visible(false)
+        .build(&events)
+        .map_err(|e| e.to_string())?;
+    let to_page = events.create_proxy();
+    let jobs = worker::start(move |news: News| {
+        let tell = match news {
+            News::Bye => Tell::Done,
+            news => match serde_json::to_string(&news) {
+                Ok(json) => Tell::Page(json),
+                Err(_) => return,
+            },
+        };
+        let _ = to_page.send_event(tell);
     });
-    let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Stratum")
-            .with_inner_size([1180.0, 800.0])
-            .with_min_inner_size([940.0, 600.0]),
-        ..Default::default()
+    let to_window = events.create_proxy();
+    let to_worker = jobs.clone();
+    // Stratum runs as administrator, so its web view keeps its files where only administrators can write.
+    let mut context = WebContext::new(Some(stratum_core::ledger::home().join("window")));
+    let page = WebViewBuilder::new_with_web_context(&mut context)
+        .with_custom_protocol("app".into(), |_, request| file(&request))
+        .with_url(HOME)
+        .with_navigation_handler(|url| url.starts_with(HOME))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_ipc_handler(move |request| {
+            let text = request.body();
+            if let Ok(job) = serde_json::from_str::<Job>(text) {
+                let _ = to_worker.send(job);
+            } else {
+                match serde_json::from_str::<Ask>(text) {
+                    Ok(Ask::Colors { back, text }) => drop(to_window.send_event(Tell::Colors(back, text))),
+                    Ok(Ask::Open { url }) => open(&url),
+                    Err(e) => eprintln!("The page asked for something odd: {e}"),
+                }
+            }
+        })
+        .with_devtools(cfg!(debug_assertions))
+        .build(&window)
+        .map_err(|e| format!("Stratum needs Microsoft Edge WebView2, which comes with Windows 11. Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start Stratum again. ({e})"))?;
+    let mut jobs = Some(jobs);
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(Tell::Page(json)) => drop(page.evaluate_script(&format!("stratum({json})"))),
+            Event::UserEvent(Tell::Colors(back, text)) => {
+                paint(&window, back, text);
+                window.set_visible(true);
+            }
+            Event::UserEvent(Tell::Done) => *flow = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                // The worker finishes what it is writing before the window goes away.
+                if let Some(jobs) = jobs.take() {
+                    let _ = jobs.send(Job::Close);
+                }
+                let _ = page.evaluate_script("stratum({\"news\":\"closing\"})");
+            }
+            _ => {}
+        }
+    })
+}
+
+/// Opens a web page in the person's own browser. Going through Explorer keeps the browser from
+/// running as administrator.
+fn open(url: &str) {
+    if !url.starts_with("https://") || url.contains(['"', ' ']) {
+        return;
+    }
+    let program = if cfg!(windows) { "explorer.exe" } else { "open" };
+    let _ = std::process::Command::new(program).arg(url).spawn();
+}
+
+/// Makes the title bar part of the page.
+#[cfg(windows)]
+fn paint(window: &Window, back: u32, text: u32) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
     };
-    eframe::run_native("Stratum", native, Box::new(move |cc| Ok(Box::new(app::App::new(cc, capture)))))
+    // Windows wants blue first.
+    let flip = |c: u32| (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF;
+    for (what, color) in [(DWMWA_CAPTION_COLOR, back), (DWMWA_BORDER_COLOR, back), (DWMWA_TEXT_COLOR, text)] {
+        let color = flip(color);
+        // SAFETY: the window is open, and the value is a color that outlives the call.
+        unsafe { DwmSetWindowAttribute(window.hwnd() as _, what as u32, (&raw const color).cast(), 4) };
+    }
+}
+
+#[cfg(not(windows))]
+fn paint(_: &Window, _: u32, _: u32) {}
+
+#[cfg(windows)]
+fn complain(why: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: both strings end in a null and outlive the call.
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(why).as_ptr(), wide("Stratum").as_ptr(), MB_ICONERROR) };
+}
+
+#[cfg(not(windows))]
+fn complain(why: &str) {
+    eprintln!("{why}");
 }

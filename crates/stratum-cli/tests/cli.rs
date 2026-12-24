@@ -9,7 +9,9 @@ fn stratum(args: &[&str]) -> Output {
 
 #[test]
 fn json_output_is_only_json() {
-    for args in [&["rules", "--json"][..], &["myths", "--json"], &["plan", "--json"], &["rules", "game-mode", "--json"]] {
+    for args in ["rules", "myths", "plan", "rules game-mode", "pc", "status"] {
+        let args: Vec<&str> = args.split(' ').chain(["--json"]).collect();
+        let args = args.as_slice();
         let out = stratum(args);
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"));
@@ -28,6 +30,8 @@ fn mistakes_are_explained_and_fail() {
         (&["apply", "no-such-rule"][..], "no-such-rule"),
         (&["test", "flat-mouse"], "work right away"),
         (&["image", "--iso", "nope.iso", "--out", "x.iso"], "microsoft.com"),
+        (&["second", "make", "--iso", "nope.iso"], "microsoft.com"),
+        (&["apply", "--file", "nope.txt"], "nope.txt"),
     ] {
         let out = stratum(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
@@ -38,7 +42,31 @@ fn mistakes_are_explained_and_fail() {
 #[cfg(not(windows))]
 #[test]
 fn nothing_can_be_changed_outside_windows() {
-    let out = stratum(&["apply"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("needs Windows"));
+    for args in [
+        &["apply"][..],
+        &["apply", "--changed-back"],
+        &["gpu", "undo"],
+        &["bios", "set", "rebar"],
+        &["focus"],
+        &["second", "remove"],
+    ] {
+        let out = stratum(args);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("needs Windows"), "{args:?}");
+    }
+}
+
+/// The example board stands in for a real one, so the whole path is exercised except the write.
+#[cfg(not(windows))]
+#[test]
+fn bios_settings_are_found_by_name() {
+    for (args, says) in [
+        (&["bios", "set", "Global C-state Control", "Sideways"][..], "Disabled"),
+        (&["bios", "set", "Warp Drive", "Enabled"], "bios list"),
+    ] {
+        let out = stratum(args);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(says), "{args:?}");
+    }
+    let out = stratum(&["bios", "list", "c-state"]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Global C-state Control"));
 }

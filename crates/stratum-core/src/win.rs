@@ -12,7 +12,8 @@ use windows_sys::Win32::Foundation::{
     ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SUCCESS, LocalFree,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    DEVMODEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICEW,
+    CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW, DEVMODEW, DISP_CHANGE_SUCCESSFUL, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
+    DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICEW, DM_DISPLAYFREQUENCY, DM_PELSHEIGHT, DM_PELSWIDTH,
     ENUM_CURRENT_SETTINGS, EnumDisplayDevicesW, EnumDisplaySettingsW,
 };
 use windows_sys::Win32::System::Power::{
@@ -20,14 +21,14 @@ use windows_sys::Win32::System::Power::{
 };
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW,
-    RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegQueryValueExW, RegSetValueExW,
 };
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, OpenSCManagerW, OpenServiceW,
     QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, SC_HANDLE, SC_MANAGER_CONNECT,
-    SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
+    SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_DELAYED_AUTO_START_INFO,
+    SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLogicalProcessorInformationEx, GetSystemCpuSetInformation, GetSystemDirectoryW, RelationCache,
@@ -38,7 +39,7 @@ use windows_sys::core::GUID;
 
 use crate::host::{Host, HostError, ancestors, is_within};
 use crate::pc::{Display, Thread};
-use crate::slot::{DELAYED, Hive, Slot, Value};
+use crate::slot::{DELAYED, Hive, KEEPER, Slot, Value};
 
 pub struct WinHost;
 
@@ -64,8 +65,14 @@ pub fn command(name: &str) -> Command {
     c
 }
 
-fn output(name: &str, args: &[&str]) -> Result<String, String> {
-    let out = command(name).args(args).output().map_err(|e| format!("{name}: {e}"))?;
+pub const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
+
+pub fn output(name: &str, args: &[&str]) -> Result<String, String> {
+    finish(command(name).args(args), name)
+}
+
+fn finish(run: &mut Command, name: &str) -> Result<String, String> {
+    let out = run.output().map_err(|e| format!("{name}: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     if out.status.success() {
         return Ok(text);
@@ -76,8 +83,12 @@ fn output(name: &str, args: &[&str]) -> Result<String, String> {
 }
 
 pub fn powershell(script: &str) -> Result<String, String> {
-    let flags = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
-    output(r"WindowsPowerShell\v1.0\powershell.exe", &[&flags[..], &[script]].concat())
+    powershell_with(script, &[])
+}
+
+pub fn powershell_with(script: &str, vars: &[(&str, &str)]) -> Result<String, String> {
+    let flags = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script];
+    finish(command(POWERSHELL).args(flags).envs(vars.iter().copied()), "PowerShell")
 }
 
 fn check(code: u32) -> Result<(), HostError> {
@@ -270,7 +281,17 @@ impl Service {
         // SAFETY: null strings and SERVICE_NO_CHANGE leave everything but the start type alone.
         let ok = unsafe {
             ChangeServiceConfigW(
-                self.0, SAME, n & !DELAYED, SAME, null(), null(), null_mut(), null(), null(), null(), null(),
+                self.0,
+                SAME,
+                n & !DELAYED,
+                SAME,
+                null(),
+                null(),
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                null(),
             )
         };
         if ok == 0 {
@@ -363,8 +384,8 @@ impl Host for WinHost {
                 Ok(Value::number(n))
             }
             Slot::Task { path } => {
-                let xml = output("schtasks.exe", &["/Query", "/TN", path, "/XML", "ONE"])
-                    .map_err(|_| HostError::Missing)?;
+                let xml =
+                    output("schtasks.exe", &["/Query", "/TN", path, "/XML", "ONE"]).map_err(|_| HostError::Missing)?;
                 task_enabled(&xml).map(|on| Value::Bool { on }).ok_or(HostError::Missing)
             }
             Slot::Boot { entry, element } => {
@@ -377,7 +398,9 @@ impl Host for WinHost {
                     Err(HostError::Missing) => return Ok(Value::Absent),
                     Err(e) => return Err(e),
                 };
-                let Value::Raw { bytes, .. } = raw else { return Ok(Value::Absent) };
+                let Value::Raw { bytes, .. } = raw else {
+                    return Ok(Value::Absent);
+                };
                 let n = usize::from(bytes.first().copied().unwrap_or(0));
                 let text = if code.starts_with("26") {
                     if n == 0 { "no" } else { "yes" }
@@ -394,6 +417,19 @@ impl Host for WinHost {
                     .find_map(|p| family(p))
                     .map_or(Value::Absent, |text| Value::Text { text }))
             }
+            Slot::Refresh { display } => {
+                let now = mode(&wide(display), ENUM_CURRENT_SETTINGS).ok_or(HostError::Missing)?;
+                Ok(Value::number(now.dmDisplayFrequency))
+            }
+            Slot::ScanSkip { path } => {
+                let key = r"SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths";
+                let slot = Slot::Registry { hive: Hive::Hklm, key: key.into(), name: path.clone() };
+                Ok(if self.read(&slot)? == Value::Absent { Value::Absent } else { Value::Bool { on: true } })
+            }
+            Slot::Keeper => Ok(match output("schtasks.exe", &["/Query", "/TN", KEEPER]) {
+                Ok(_) => Value::Bool { on: true },
+                Err(_) => Value::Absent,
+            }),
         }
     }
 
@@ -406,9 +442,7 @@ impl Host for WinHost {
                 Err(e) => Err(e),
             },
             (Slot::Registry { hive, key, name }, _) => Key::create(*hive, key)?.set(name, value),
-            (Slot::Service { name }, Value::Number { n }) => {
-                Service::open(name, SERVICE_CHANGE_CONFIG)?.set_start(*n)
-            }
+            (Slot::Service { name }, Value::Number { n }) => Service::open(name, SERVICE_CHANGE_CONFIG)?.set_start(*n),
             (Slot::Power { scheme, subgroup, setting }, Value::Number { n }) => {
                 let (scheme, group, setting) = (self.scheme(scheme)?, guid(subgroup)?, guid(setting)?);
                 // SAFETY: every pointer is to a live local.
@@ -447,12 +481,36 @@ impl Host for WinHost {
                 .map(|_| ())
                 .map_err(HostError::Failed)
             }
+            (Slot::Refresh { display }, Value::Number { n }) => {
+                let display = wide(display);
+                let mut m = mode(&display, ENUM_CURRENT_SETTINGS).ok_or(HostError::Missing)?;
+                m.dmDisplayFrequency = *n;
+                m.dmFields = DM_DISPLAYFREQUENCY | DM_PELSWIDTH | DM_PELSHEIGHT;
+                // SAFETY: the name is null-terminated and the mode came from Windows itself.
+                let code =
+                    unsafe { ChangeDisplaySettingsExW(display.as_ptr(), &m, null_mut(), CDS_UPDATEREGISTRY, null()) };
+                match code {
+                    DISP_CHANGE_SUCCESSFUL => Ok(()),
+                    _ => Err(HostError::Failed(format!("the display refused {n} Hz"))),
+                }
+            }
+            (Slot::ScanSkip { path }, _) => {
+                let verb = if *value == Value::Absent { "Remove" } else { "Add" };
+                // The path travels outside the command, so nothing in it can be read as code.
+                let script =
+                    format!("$ErrorActionPreference='Stop'; {verb}-MpPreference -ExclusionPath $env:STRATUM_PATH");
+                powershell_with(&script, &[("STRATUM_PATH", path)]).map(|_| ()).map_err(HostError::Failed)
+            }
+            (Slot::Keeper, Value::Absent) => run("schtasks.exe", &["/Delete", "/TN", KEEPER, "/F"]),
+            (Slot::Keeper, _) => keeper().map_err(HostError::Failed),
             _ => Err(wrong_kind()),
         }
     }
 
     fn missing_key(&self, slot: &Slot) -> Option<String> {
-        let Slot::Registry { hive, key, .. } = slot else { return None };
+        let Slot::Registry { hive, key, .. } = slot else {
+            return None;
+        };
         ancestors(key)
             .take_while(|k| matches!(Key::open(*hive, k, KEY_READ), Err(HostError::Missing)))
             .last()
@@ -501,6 +559,40 @@ impl Host for WinHost {
     }
 }
 
+/// Creates the task that sets changes again after an update. It runs its own copy of Stratum from
+/// Program Files, because a task with administrator rights must not run a file anyone could swap.
+fn keeper() -> Result<(), String> {
+    let say = |e: io::Error| e.to_string();
+    let home = crate::ledger::home();
+    std::fs::create_dir_all(&home).map_err(say)?;
+    let mine = std::env::current_exe().map_err(say)?.with_file_name("stratum.exe");
+    let copy = home.join("stratum.exe");
+    if mine != copy && mine.is_file() {
+        std::fs::copy(&mine, &copy).map_err(say)?;
+    }
+    if !copy.is_file() {
+        return Err("stratum.exe has to sit next to this program".into());
+    }
+    let xml = include_str!("keeper.xml")
+        .replace("{user}", &crate::image::escape(output("whoami.exe", &[])?.trim()))
+        .replace("{exe}", &crate::image::escape(&copy.display().to_string()));
+    let file = home.join("keeper.xml");
+    // The task scheduler wants UTF-16, and the file starts with its byte order mark.
+    std::fs::write(
+        &file,
+        wide(&format!("\u{feff}{xml}"))
+            .split_last()
+            .map_or(&[][..], |(_, t)| t)
+            .iter()
+            .flat_map(|u| u.to_le_bytes())
+            .collect::<Vec<_>>(),
+    )
+    .map_err(say)?;
+    let made = output("schtasks.exe", &["/Create", "/TN", KEEPER, "/XML", &file.display().to_string(), "/F"]);
+    let _ = std::fs::remove_file(&file);
+    made.map(|_| ())
+}
+
 /// Triggers have their own `Enabled`, so only the one in `Settings` counts. Left out, it means on.
 fn task_enabled(xml: &str) -> Option<bool> {
     let (_, rest) = xml.split_once("<Settings>")?;
@@ -514,6 +606,54 @@ fn sized(mut fill: impl FnMut(*mut c_void, &mut u32) -> i32) -> Option<(Vec<u64>
     fill(null_mut(), &mut len);
     let mut buf = vec![0u64; (len as usize).div_ceil(8)];
     (len > 0 && fill(buf.as_mut_ptr().cast(), &mut len) != 0).then_some((buf, len as usize))
+}
+
+/// Every running program: its id and file name.
+pub fn programs() -> Result<Vec<(u32, String)>, String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: a snapshot of all processes needs no other input.
+    let list = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if list == INVALID_HANDLE_VALUE {
+        return Err("Windows wouldn't list the running programs".into());
+    }
+    let mut out = Vec::new();
+    // SAFETY: plain data, for which all zeroes is valid.
+    let mut p: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    p.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+    // SAFETY: the snapshot is open and the struct says how big it is.
+    let mut more = unsafe { Process32FirstW(list, &mut p) } != 0;
+    while more {
+        let name = String::from_utf16_lossy(&p.szExeFile);
+        out.push((p.th32ProcessID, name.split('\0').next().unwrap_or_default().to_string()));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(list, &mut p) } != 0;
+    }
+    // SAFETY: opened above, closed once.
+    unsafe { CloseHandle(list) };
+    Ok(out)
+}
+
+/// The full path of a running program, if Windows shares it.
+pub fn program_path(id: u32) -> Option<String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    // SAFETY: the buffer outlives the call and its size is given. The handle is closed once.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if process.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(process);
+        ok.then(|| String::from_utf16_lossy(&path[..len as usize]))
+    }
 }
 
 /// Hardware threads in the first processor group, which is all of them on a gaming PC.
@@ -569,6 +709,15 @@ pub fn threads() -> Vec<Thread> {
     out
 }
 
+/// Mode `n` of a display. The name is null-terminated.
+fn mode(display: &[u16], n: u32) -> Option<DEVMODEW> {
+    // SAFETY: plain data, for which all zeroes is valid.
+    let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
+    m.dmSize = size_of::<DEVMODEW>() as u16;
+    // SAFETY: the caller passes a null-terminated name.
+    (unsafe { EnumDisplaySettingsW(display.as_ptr(), n, &mut m) } != 0).then_some(m)
+}
+
 pub fn displays() -> Vec<Display> {
     let mut out = Vec::new();
     for i in 0.. {
@@ -582,18 +731,15 @@ pub fn displays() -> Vec<Display> {
         if dev.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 {
             continue;
         }
-        let mode = |n: u32| {
-            // SAFETY: as above.
-            let mut m: DEVMODEW = unsafe { std::mem::zeroed() };
-            m.dmSize = size_of::<DEVMODEW>() as u16;
-            // SAFETY: the device name comes null-terminated from Windows.
-            (unsafe { EnumDisplaySettingsW(dev.DeviceName.as_ptr(), n, &mut m) } != 0).then_some(m)
+        let mode = |n: u32| mode(&dev.DeviceName, n);
+        let Some(now) = mode(ENUM_CURRENT_SETTINGS) else {
+            continue;
         };
-        let Some(now) = mode(ENUM_CURRENT_SETTINGS) else { continue };
         let size = |m: &DEVMODEW| (m.dmPelsWidth, m.dmPelsHeight);
         let max = (0..).map_while(mode).filter(|m| size(m) == size(&now)).map(|m| m.dmDisplayFrequency).max();
         let main = dev.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0;
         out.push(Display {
+            device: narrow(&dev.DeviceName),
             name: if main { "Main display".into() } else { format!("Display {}", i + 1) },
             width: now.dmPelsWidth,
             height: now.dmPelsHeight,
@@ -683,7 +829,7 @@ mod tests {
         });
         let mut host = WinHost;
         let dir = std::env::temp_dir().join(format!("stratum-all-{}", std::process::id()));
-        let before = plan(&pc, &host);
+        let before = plan(&pc, &host, &Default::default());
         let start = registry();
         let mut engine = Engine::new(&mut host, dir.join("ledger.json"));
         let (mut changed, mut failed) = (0, Vec::new());
@@ -701,7 +847,7 @@ mod tests {
         failed.extend(undone.iter().filter(|r| matches!(r.outcome, Outcome::Failed { .. })).map(|r| format!("{r:?}")));
         assert_ne!(middle, start);
         // Windows itself keeps writing to the registry, so look only at what the rules touched.
-        let after = plan(&pc, &host);
+        let after = plan(&pc, &host, &Default::default());
         for (b, a) in before.items.iter().zip(&after.items) {
             assert_eq!(b.state, a.state, "{} did not come back", b.rule.id);
         }
@@ -727,10 +873,14 @@ mod tests {
         let id = "381b4222-f694-41f0-9685-ff5bb260df2e";
         assert_eq!(guid_text(&guid(&format!("{{{id}}}")).unwrap()), id);
         assert!(guid("381b4222").is_err());
-        assert_eq!(family("Microsoft.BingNews_4.1.2.0_x64__8wekyb3d8bbwe").unwrap(), "Microsoft.BingNews_8wekyb3d8bbwe");
+        assert_eq!(
+            family("Microsoft.BingNews_4.1.2.0_x64__8wekyb3d8bbwe").unwrap(),
+            "Microsoft.BingNews_8wekyb3d8bbwe"
+        );
         assert_eq!(family("Microsoft.BingNews_4.1.2.0_neutral_split.scale-150_8wekyb3d8bbwe"), None);
         assert!(plain_name("x'; Remove-Item").is_err());
-        let trigger = "<Triggers><T><Enabled>false</Enabled></T></Triggers><Settings><Enabled>true</Enabled></Settings>";
+        let trigger =
+            "<Triggers><T><Enabled>false</Enabled></T></Triggers><Settings><Enabled>true</Enabled></Settings>";
         assert_eq!(task_enabled(trigger), Some(true));
         assert_eq!(task_enabled("<Settings>\r\n <Enabled>false</Enabled>\r\n</Settings>"), Some(false));
         assert_eq!(task_enabled(""), None);

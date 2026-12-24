@@ -1,0 +1,252 @@
+html {
+  scroll-behavior: smooth;
+  scrollbar-color: var(--fg-2) var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  font-size: 17px;
+}
+.wrap {
+  width: 100%;
+  max-width: 1260px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 40px);
+}
+#root > main > section:not(.stagefront),
+footer {
+  padding-block: clamp(80px, 11vw, 152px);
+}
+.alt {
+  background: var(--alt);
+}
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+  gap: 48px clamp(40px, 7vw, 104px);
+  align-items: start;
+}
+.hero h1 span {
+  display: block;
+}
+.hero h1 {
+  grid-column: 1 / -1;
+  font-size: clamp(44px, 7.6vw, 104px);
+  line-height: 0.96;
+  letter-spacing: -0.032em;
+}
+section h2,
+footer h2 {
+  max-width: 17ch;
+  font-size: clamp(32px, 4.2vw, 54px);
+  line-height: 1.04;
+}
+#root .lede {
+  max-width: 54ch;
+  margin-top: 18px;
+  font-size: clamp(18px, 1.5vw, 20px);
+}
+#root .hero .lede,
+.hero .install {
+  margin-top: 0;
+}
+.note {
+  margin-top: 14px;
+  font-size: 15px;
+  color: var(--fg-2);
+}
+.skip {
+  position: fixed;
+  z-index: 9;
+  top: -80px;
+  left: 16px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+}
+.skip:focus {
+  top: 16px;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 20px;
+}
+.brand {
+  font-size: 21px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.nav nav {
+  display: flex;
+  gap: 26px;
+}
+.nav nav a {
+  padding-block: 10px;
+  text-decoration: none;
+}
+.nav nav a:hover {
+  text-decoration: underline;
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px clamp(32px, 5vw, 72px);
+  align-items: start;
+  padding-block: clamp(36px, 5vw, 72px) clamp(20px, 3vw, 40px);
+}
+.install {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 26px;
+  padding: 6px 6px 6px 20px;
+  border-radius: 999px;
+  background: var(--wash);
+}
+.install code {
+  font-size: 14px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.copy {
+  flex: none;
+  min-width: 88px;
+  min-height: 42px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+  font-weight: 600;
+  transition: transform 0.2s var(--ease);
+}
+.copy:active {
+  transform: scale(0.97);
+}
+
+/* The app, standing on the same ground it draws. */
+.stagefront {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(56px, 7vw, 104px) clamp(12px, 4vw, 40px) 28px;
+}
+.ground {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.window {
+  max-width: 1180px;
+  height: min(780px, 88svh);
+  min-height: 560px;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.3),
+    0 40px 90px -20px rgb(0 0 0 / 0.65);
+}
+.window .st {
+  height: 100%;
+  font-size: 16px;
+}
+.window :is(h2, h1) {
+  max-width: none;
+}
+.caption {
+  width: fit-content;
+  margin: 24px auto 0;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 15px;
+}
+
+#tools dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 4fr);
+  gap: 6px 28px;
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+#tools dl > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+#tools dt {
+  font-weight: 600;
+}
+#tools dd {
+  color: var(--fg-2);
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.pairs li {
+  display: grid;
+  gap: 3px;
+}
+.pairs span {
+  padding: 14px 0;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 15px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg-2);
+}
+.pairs .on {
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: none;
+}
+.myths {
+  margin-top: clamp(40px, 5vw, 64px);
+}
+.myths li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) 150px minmax(0, 6fr);
+  gap: 6px 32px;
+  padding-block: 18px;
+  border-top: 1px solid var(--line);
+}
+.myths strong {
+  font-weight: 500;
+}
+.myths p {
+  color: var(--fg-2);
+}
+.verdict {
+  color: var(--accent);
+}
+footer pre {
+  margin-top: 14px;
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  .hero,
+  .two,
+  .myths li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .nav nav a:not(:last-child) {
+    display: none;
+  }
+  #tools dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

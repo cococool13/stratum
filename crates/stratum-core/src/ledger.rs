@@ -64,13 +64,13 @@ impl Ledger {
     pub fn close(&mut self, i: usize) {
         let gone = self.entries[i].clone();
         self.entries[i].stage = Stage::Undone;
-        if let Some(above) =
-            self.entries[i + 1..].iter_mut().find(|e| e.active() && e.slot == gone.slot)
-        {
+        if let Some(above) = self.entries[i + 1..].iter_mut().find(|e| e.active() && e.slot == gone.slot) {
             above.before = gone.before;
         }
         // Another change may still live in a key this one created. It now owns the cleanup.
-        let (Some(top), Slot::Registry { hive, .. }) = (&gone.new_key, &gone.slot) else { return };
+        let (Some(top), Slot::Registry { hive, .. }) = (&gone.new_key, &gone.slot) else {
+            return;
+        };
         for other in self.entries.iter_mut().filter(|e| e.active()) {
             if let Slot::Registry { hive: h, key, .. } = &other.slot
                 && h == hive
@@ -90,13 +90,18 @@ impl Ledger {
 /// Where the ledger lives. Program Files can only be written by administrators, so nothing without
 /// those rights can plant an entry for a later undo to write back.
 pub fn default_path() -> PathBuf {
+    home().join("ledger.json")
+}
+
+/// The folder for everything Stratum has to be able to trust later.
+pub fn home() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("ProgramFiles").map(PathBuf::from);
     #[cfg(not(windows))]
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
-    base.unwrap_or_else(std::env::temp_dir).join("Stratum").join("ledger.json")
+    base.unwrap_or_else(std::env::temp_dir).join("Stratum")
 }
 
 pub fn load(path: &Path) -> io::Result<Ledger> {
@@ -198,11 +203,7 @@ mod v1 {
         let (slot, before, after) = match action["kind"].as_str()? {
             "registry_set" => {
                 let hive = if action["hive"] == "hklm" { Hive::Hklm } else { Hive::Hkcu };
-                let slot = Slot::Registry {
-                    hive,
-                    key: text(&action["subkey"])?,
-                    name: text(&action["value_name"])?,
-                };
+                let slot = Slot::Registry { hive, key: text(&action["subkey"])?, name: text(&action["value_name"])? };
                 let old = match before["kind"].as_str()? {
                     "registry_present" => reg(&before["value"])?,
                     _ => Value::Absent,

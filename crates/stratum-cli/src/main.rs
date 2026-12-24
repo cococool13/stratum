@@ -1,6 +1,7 @@
 //! `stratum`, the command line. Reading is open to anyone. Changing Windows needs an administrator.
 
 mod ink;
+mod tools;
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -13,7 +14,6 @@ use ink::Ink;
 use serde_json::json;
 use stratum_core::catalog::{self, Goal, Risk, Takes, Verdict};
 use stratum_core::engine::Outcome;
-use stratum_core::image::{DOWNLOAD, Image};
 use stratum_core::trial::{self, Answer};
 use stratum_core::{
     Engine, Host, Item, Pc, Plan, REAL, State, bench, checks, drivers, ledger, local_host, plan, presentmon,
@@ -21,7 +21,9 @@ use stratum_core::{
 
 #[derive(Parser)]
 #[command(name = "stratum", version, about = "Tune Windows for games, and undo any of it exactly.")]
-#[command(after_help = "Run it with no command to see what it would change. Nothing changes until you run `stratum apply`.")]
+#[command(
+    after_help = "Run it with no command to see what it would change. Nothing changes until you run `stratum apply`."
+)]
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
@@ -35,7 +37,15 @@ enum Command {
     /// Show what Stratum would change on this PC (the default)
     Plan,
     /// Make the recommended changes, or only the rules you name
-    Apply { rules: Vec<String> },
+    Apply {
+        rules: Vec<String>,
+        /// Read the rules from a file, one per line
+        #[arg(long, conflicts_with_all = ["rules", "changed_back"])]
+        file: Option<PathBuf>,
+        /// Only set again what Windows changed back
+        #[arg(long, conflicts_with = "rules")]
+        changed_back: bool,
+    },
     /// Put everything back, or only the rules you name
     Undo { rules: Vec<String> },
     /// Show what Stratum has changed, and what Windows changed back
@@ -56,25 +66,44 @@ enum Command {
         /// How long to listen
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(1..=600))]
         seconds: u64,
+        /// Keep listening and update the list every 2 seconds
+        #[arg(long, conflicts_with_all = ["seconds", "json"])]
+        live: bool,
     },
+    /// Show what Stratum found out about this PC
+    Pc,
+    /// Measure how quickly Windows and memory respond (takes about 10 seconds)
+    Bench,
+    /// Install a graphics driver without the software that comes with it
+    Gpu {
+        #[command(subcommand)]
+        what: Option<tools::Gpu>,
+    },
+    /// Read and change BIOS settings from Windows
+    Bios {
+        /// AMI's SCEWIN_64.exe, if MSI Center isn't installed
+        #[arg(long, global = true)]
+        tool: Option<PathBuf>,
+        #[command(subcommand)]
+        what: Option<tools::Bios>,
+    },
+    /// Keep background apps off your game's cores until you press Enter
+    Focus,
     /// Build a Windows installer with your choices already in it
     Image {
-        /// The Windows ISO you downloaded from Microsoft
-        #[arg(long)]
-        iso: PathBuf,
         /// Where to save the new ISO
         #[arg(long)]
         out: PathBuf,
-        #[arg(long, default_value = "Windows 11 Pro")]
-        edition: String,
-        /// Name for the local account
-        #[arg(long, default_value = "Player")]
-        account: String,
-        /// Leave out this PC's drivers
+        /// Let Setup run on a PC without TPM 2.0 or Secure Boot
         #[arg(long)]
-        no_drivers: bool,
-        /// Rules to include instead of the recommended ones
-        rules: Vec<String>,
+        old_pc: bool,
+        #[command(flatten)]
+        image: tools::Custom,
+    },
+    /// Put a second, custom Windows next to this one, without changing any partition
+    Second {
+        #[command(subcommand)]
+        what: tools::Second,
     },
 }
 
@@ -97,23 +126,35 @@ fn run(args: Args, ink: &Ink) -> Answered {
     let json = args.json;
     match args.command.unwrap_or(Command::Plan) {
         Command::Plan => show_plan(ink, json),
-        Command::Apply { rules } => apply(ink, &rules, json),
+        Command::Apply { rules, file, changed_back } => {
+            let rules = match file {
+                Some(file) => lines(&file)?,
+                None => rules,
+            };
+            apply(ink, &rules, changed_back, json)
+        }
         Command::Undo { rules } => undo(ink, &rules, json),
         Command::Status => status(ink, json),
         Command::Rules { rule } => show_rules(ink, rule.as_deref(), json),
         Command::Myths => show_myths(ink, json),
         Command::Test { rule, game } => test(ink, &rule, game.as_deref(), json),
-        Command::Drivers { seconds } => show_drivers(ink, seconds, json),
-        Command::Image { iso, out, edition, account, no_drivers, rules } => {
-            let rules = if rules.is_empty() {
-                catalog::rules().iter().filter(|r| r.recommended).map(|r| r.id.clone()).collect()
-            } else {
-                rules
-            };
-            let full = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
-            image(ink, &Image { iso: full(iso), out: full(out), edition, account, drivers: !no_drivers, rules })
-        }
+        Command::Drivers { live: true, .. } => watch_drivers(ink),
+        Command::Drivers { seconds, .. } => show_drivers(ink, seconds, json),
+        Command::Pc => tools::pc(ink, json),
+        Command::Bench => tools::bench(ink, json),
+        Command::Gpu { what } => tools::gpu(ink, what, json),
+        Command::Bios { tool, what } => tools::bios(ink, tool.as_deref(), what, json),
+        Command::Focus => tools::focus(ink),
+        Command::Image { out, old_pc, image } => tools::image(ink, image, Some(out), old_pc),
+        Command::Second { what } => tools::second(ink, what),
     }
+}
+
+/// Rule names from a file, one per line. A line can be empty.
+fn lines(file: &std::path::Path) -> Result<Vec<String>, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let names: Vec<String> = text.split_whitespace().map(Into::into).collect();
+    if names.is_empty() { Err(format!("{} names no rules", file.display())) } else { Ok(names) }
 }
 
 fn print_json(value: &impl serde::Serialize) -> Answered {
@@ -124,7 +165,8 @@ fn print_json(value: &impl serde::Serialize) -> Answered {
 fn look() -> Result<(Pc, Box<dyn Host>, Plan), String> {
     let pc = Pc::read()?;
     let host = local_host();
-    let plan = plan(&pc, host.as_ref());
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let plan = plan(&pc, host.as_ref(), &led);
     if !REAL {
         eprintln!("This isn't Windows, so here is an example PC.\n");
     }
@@ -185,7 +227,7 @@ fn show_plan(ink: &Ink, json: bool) -> Answered {
     Ok(true)
 }
 
-fn apply(ink: &Ink, names: &[String], json: bool) -> Answered {
+fn apply(ink: &Ink, names: &[String], changed_back: bool, json: bool) -> Answered {
     if let Some(bad) = names.iter().find(|n| catalog::rule(n).is_none()) {
         return Err(format!("There is no rule called {bad}. Run `stratum rules` to see them all"));
     }
@@ -194,8 +236,12 @@ fn apply(ink: &Ink, names: &[String], json: bool) -> Answered {
     let mut engine = Engine::new(host.as_mut(), ledger::default_path());
     let led = engine.ledger().map_err(|e| e.to_string())?;
     let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
-    let picked: Vec<&Item> = if names.is_empty() {
-        plan.items.iter().filter(|i| i.ready() && (i.rule.recommended || drifted.contains(&i.rule.id))).collect()
+    let picked: Vec<&Item> = if changed_back {
+        plan.items.iter().filter(|i| drifted.contains(&i.rule.id)).collect()
+    } else if names.is_empty() {
+        let mut picked: Vec<_> = plan.recommended().collect();
+        picked.extend(plan.items.iter().filter(|i| i.ready() && !i.rule.recommended && drifted.contains(&i.rule.id)));
+        picked
     } else {
         plan.items.iter().filter(|i| names.contains(&i.rule.id)).collect()
     };
@@ -312,7 +358,11 @@ fn status(ink: &Ink, json: bool) -> Answered {
     }
     if !drift.is_empty() {
         let s = count(drift.len(), "setting");
-        println!("\n{} changed since. `stratum apply` sets {} again.", ink.warn(&s), if drift.len() == 1 { "it" } else { "them" });
+        println!(
+            "\n{} changed since. `stratum apply` sets {} again.",
+            ink.warn(&s),
+            if drift.len() == 1 { "it" } else { "them" }
+        );
     }
     Ok(true)
 }
@@ -359,7 +409,12 @@ fn show_rules(ink: &Ink, id: Option<&str>, json: bool) -> Answered {
         State::No { why } => println!("{}", ink.wrap(why, 0)),
         State::Ready { changes } => {
             for c in changes {
-                println!("{}\n  {} → {}", ink.dim(&c.slot.to_string()), c.slot.describe(&c.now), c.slot.describe(&c.want));
+                println!(
+                    "{}\n  {} → {}",
+                    ink.dim(&c.slot.to_string()),
+                    c.slot.describe(&c.now),
+                    c.slot.describe(&c.want)
+                );
             }
             println!("\n  stratum apply {id}");
             if r.takes == Takes::Now {
@@ -431,6 +486,27 @@ fn verdict(answer: Answer) -> &'static str {
     }
 }
 
+fn driver_table(ink: &Ink, found: &[drivers::Driver]) -> String {
+    let mut out = ink.dim("  Longest hold-up    Total  Driver") + "\n";
+    for d in found.iter().take(12) {
+        let worst = format!("{:>12.0} µs", d.worst_us);
+        let worst = if d.slow() { ink.bad(&worst) } else { worst };
+        out += &format!("  {worst}  {:>6.1} ms  {}  {}\n", d.total_ms, d.name, ink.dim(d.about()));
+    }
+    out
+}
+
+/// The worst seen so far, until Ctrl+C.
+fn watch_drivers(ink: &Ink) -> Answered {
+    let mut all: Vec<drivers::Driver> = Vec::new();
+    loop {
+        drivers::merge(&mut all, drivers::listen(Duration::from_secs(2))?);
+        // Clears the screen and starts at the top.
+        print!("\x1b[2J\x1b[H{}\nPress Ctrl+C to stop.\n", driver_table(ink, &all));
+        let _ = io::stdout().flush();
+    }
+}
+
 fn show_drivers(ink: &Ink, seconds: u64, json: bool) -> Answered {
     if !json {
         eprintln!("Listening for {seconds} seconds. Play a game or some music now, so there's something to catch.");
@@ -439,13 +515,7 @@ fn show_drivers(ink: &Ink, seconds: u64, json: bool) -> Answered {
     if json {
         return print_json(&found);
     }
-    println!("\n{}", ink.dim("  Longest hold-up    Total  Driver"));
-    for d in found.iter().take(12) {
-        let worst = format!("{:>12.0} µs", d.worst_us);
-        let worst = if d.slow() { ink.bad(&worst) } else { worst };
-        println!("  {worst}  {:>6.1} ms  {}  {}", d.total_ms, d.name, ink.dim(d.about()));
-    }
-    println!();
+    println!("\n{}", driver_table(ink, &found));
     match found.iter().find(|d| d.slow()) {
         Some(d) => println!(
             "{} held up the processor for {:.1} ms. That can cause stutter. Update that driver, or the device's firmware.",
@@ -454,16 +524,6 @@ fn show_drivers(ink: &Ink, seconds: u64, json: bool) -> Answered {
         ),
         None => println!("Nothing here is slow enough to cause stutter."),
     }
-    Ok(true)
-}
-
-fn image(ink: &Ink, image: &Image) -> Answered {
-    if !image.iso.is_file() {
-        return Err(format!("There is no file at {}. Download Windows from {DOWNLOAD}", image.iso.display()));
-    }
-    image.build(&mut |step| println!("{} {step}", ink.dim("·")))?;
-    println!("\n{}", ink.bold("Your Windows installer is ready."));
-    println!("Write it to a USB stick with Rufus, and start the PC from it. Setup asks which disk to use.");
     Ok(true)
 }
 
@@ -482,6 +542,6 @@ mod tests {
     #[test]
     fn a_misspelled_rule_changes_nothing() {
         let ink = Ink::plain();
-        assert!(apply(&ink, &["game-mod".into()], false).is_err_and(|e| e.contains("game-mod")));
+        assert!(apply(&ink, &["game-mod".into()], false, false).is_err_and(|e| e.contains("game-mod")));
     }
 }

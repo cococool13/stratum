@@ -17,11 +17,15 @@ use crate::slot::{Hive, Slot, Value};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Outcome {
-    Changed { settings: usize },
+    Changed {
+        settings: usize,
+    },
     /// Nothing needed changing.
     Already,
     /// It did not work. Anything this rule had already changed was put back.
-    Failed { why: String },
+    Failed {
+        why: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -234,7 +238,7 @@ enum Error {
 }
 
 fn per_user(slot: &Slot) -> bool {
-    matches!(slot, Slot::App { .. } | Slot::Registry { hive: Hive::Hkcu, .. })
+    matches!(slot, Slot::App { .. } | Slot::Keeper | Slot::Refresh { .. } | Slot::Registry { hive: Hive::Hkcu, .. })
 }
 
 fn whoami() -> String {
@@ -282,7 +286,7 @@ mod tests {
     }
 
     fn apply_all(host: &mut SimHost, ledger: &Path) {
-        let todo = plan(&Pc::example(), host);
+        let todo = plan(&Pc::example(), host, &Ledger::default());
         let mut engine = Engine::new(host, ledger.into());
         for item in todo.items.iter().filter(|i| i.ready()) {
             let got = engine.apply(&item.rule.id, item.changes()).unwrap();
@@ -297,8 +301,12 @@ mod tests {
         let start = host.clone();
         apply_all(&mut host, &tmp.ledger());
         assert_ne!(host, start);
-        let after = plan(&Pc::example(), &host);
-        assert!(after.items.iter().all(|i| !i.ready()), "a second run finds nothing left to do");
+        let led = ledger::load(&tmp.ledger()).unwrap();
+        let after = plan(&Pc::example(), &host, &led);
+        for i in after.items.iter().filter(|i| i.ready()) {
+            assert!(i.instead.is_some(), "{} is still left to do", i.rule.id);
+        }
+        assert_eq!(after.recommended().count(), 0);
         for row in Engine::new(&mut host, tmp.ledger()).undo(None).unwrap() {
             assert!(matches!(row.outcome, Outcome::Changed { .. }), "{row:?}");
         }
@@ -386,10 +394,7 @@ mod tests {
         let mut host = SimHost::default();
         host.refuse.insert(key("Locked"));
         let start = host.clone();
-        let todo = [
-            change(&host, key(r"Fine\Deep"), Value::dword(1)),
-            change(&host, key("Locked"), Value::dword(1)),
-        ];
+        let todo = [change(&host, key(r"Fine\Deep"), Value::dword(1)), change(&host, key("Locked"), Value::dword(1))];
         let mut e = Engine::new(&mut host, tmp.ledger());
         let got = e.apply("r", &todo).unwrap();
         assert!(matches!(got, Outcome::Failed { .. }), "{got:?}");

@@ -125,6 +125,106 @@
  ]
 },
 {
+ "id": "time-slices",
+ "goal": "repair",
+ "title": "Put app priority back to the Windows default",
+ "why": "Tweak packs change how long a program runs before Windows switches to another. This puts back the setting Windows ships with, which already favors the game in front.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+   "name": "Win32PrioritySeparation",
+   "dword": 2,
+   "same": [
+    38
+   ]
+  }
+ ]
+},
+{
+ "id": "x3d-parking",
+ "goal": "repair",
+ "title": "Let Windows park the cores without 3D V-Cache",
+ "why": "This processor has extra cache on one half. Windows keeps games there by resting the other half, and some gaming power plans turn that off.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "community",
+ "needs": [
+  "split_cache"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "0cc5b647-c1df-4637-891a-dec35c318583",
+   "value": 50,
+   "above": 50
+  }
+ ]
+},
+{
+ "id": "keep-after-updates",
+ "goal": "repair",
+ "title": "Keep your choices after Windows updates",
+ "why": "Big updates can quietly turn settings back. After each update, Stratum checks what you changed and sets it again. Nothing runs the rest of the time.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/previous-versions/aa446889(v=vs.85)",
+ "actions": [
+  {
+   "do": "keep_after_updates"
+  }
+ ]
+},
+{
+ "id": "guard-vanguard",
+ "goal": "repair",
+ "title": "Keep Valorant's anti-cheat protected",
+ "why": "Makes sure Control Flow Guard stays on for Vanguard, even when a tweak pack turned it off for everything. Vanguard needs it.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "community",
+ "needs": [
+  {
+   "has": "vanguard"
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\vgc.exe",
+   "name": "MitigationOptions",
+   "qword": 1099511627776
+  }
+ ]
+},
+{
+ "id": "full-refresh-rate",
+ "goal": "games",
+ "title": "Run your screen at its full speed",
+ "why": "Windows often leaves a gaming monitor at 60 Hz. This picks the fastest rate your screen offers at its current resolution.",
+ "recommended": true,
+ "risk": "safe",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://support.microsoft.com/en-us/windows/change-the-refresh-rate-on-your-monitor-in-windows-c8ea729e-0678-015c-c415-f806f04aae5a",
+ "actions": [
+  {
+   "do": "top_refresh"
+  }
+ ]
+},
+{
  "id": "windowed-games",
  "goal": "games",
  "title": "Lower delay in borderless games",
@@ -689,6 +789,13 @@
    "do": "task",
    "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
    "enabled": false
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WTDS\\Components",
+   "name": "CaptureThreatWindow",
+   "dword": 0
   }
  ]
 },
@@ -696,11 +803,11 @@
  "id": "no-recall",
  "goal": "privacy",
  "title": "Block Recall snapshots",
- "why": "Windows can't save pictures of your screen for Recall.",
+ "why": "Removes Recall, so Windows can't save pictures of your screen.",
  "cost": "Deletes snapshots already saved. Undo allows Recall again but can't bring them back.",
  "recommended": false,
  "risk": "trade_off",
- "takes": "now",
+ "takes": "restart",
  "basis": "microsoft",
  "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
  "needs": [
@@ -715,14 +822,21 @@
    "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
    "name": "DisableAIDataAnalysis",
    "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+   "name": "AllowRecallEnablement",
+   "dword": 0
   }
  ]
 },
 {
  "id": "no-ai-extras",
  "goal": "privacy",
- "title": "Remove AI buttons from Windows and Paint",
- "why": "Hides Click to Do and Paint's Cocreator, generative fill and Image Creator.",
+ "title": "Turn off AI in Windows, Paint and Notepad",
+ "why": "Turns off Copilot, Click to Do, the Settings agent, Notepad's AI and Paint's Cocreator, generative fill and Image Creator, and denies apps Windows' own AI models.",
  "cost": "Those features stop working.",
  "recommended": false,
  "risk": "trade_off",
@@ -762,6 +876,78 @@
    "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
    "name": "DisableImageCreator",
    "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+   "name": "TurnOffWindowsCopilot",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+   "name": "DisableSettingsAgent",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\WindowsNotepad",
+   "name": "DisableAIFeatures",
+   "dword": 1
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\generativeAI",
+   "name": "Value",
+   "text": "Deny"
+  }
+ ]
+},
+{
+ "id": "no-phone-resume",
+ "goal": "privacy",
+ "title": "Stop picking up where your phone left off",
+ "why": "Windows no longer offers to continue apps and files you had open on your phone.",
+ "cost": "The Resume suggestions disappear.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "sign_in",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-connectivity",
+ "needs": [
+  {
+   "build": 26100
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hkcu",
+   "key": "Software\\Microsoft\\Windows\\CurrentVersion\\CrossDeviceResume\\Configuration",
+   "name": "IsResumeAllowed",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-crash-reports",
+ "goal": "privacy",
+ "title": "Stop sending crash reports",
+ "why": "Turns off Windows Error Reporting. Windows still keeps its own small crash files on this PC.",
+ "cost": "Microsoft and app makers won't hear about crashes on this PC.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "WerSvc",
+   "start": 4
   }
  ]
 },
@@ -1038,6 +1224,167 @@
  ]
 },
 {
+ "id": "idle-services",
+ "goal": "cleanup",
+ "title": "Turn off services a home PC never uses",
+ "why": "Offline map updates, store demo mode, remote registry editing and diagnostic message routing.",
+ "cost": "Downloaded offline maps stop updating.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "MapsBroker",
+   "start": 4
+  },
+  {
+   "do": "service",
+   "name": "RetailDemo",
+   "start": 4
+  },
+  {
+   "do": "service",
+   "name": "RemoteRegistry",
+   "start": 4
+  },
+  {
+   "do": "service",
+   "name": "dmwappushservice",
+   "start": 4
+  }
+ ]
+},
+{
+ "id": "no-edge-return",
+ "goal": "cleanup",
+ "title": "Stop Edge from coming back",
+ "why": "If you uninstall Edge, updates no longer reinstall it. WebView2, which many apps need, keeps working and updating.",
+ "cost": "You can't install Edge until you undo this.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-update-policies",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\EdgeUpdate",
+   "name": "Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-game-bar",
+ "goal": "cleanup",
+ "title": "Remove Game Bar",
+ "why": "Removes the overlay that opens with Windows+G, and its recording.",
+ "cost": "No clips, performance overlay or Xbox chat. Some controllers open an error when you press the Xbox button.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement",
+ "needs": [
+  "not_split_cache"
+ ],
+ "actions": [
+  {
+   "do": "remove_app",
+   "name": "Microsoft.XboxGamingOverlay"
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR",
+   "name": "AllowGameDVR",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-printing",
+ "goal": "cleanup",
+ "title": "Turn off printing",
+ "why": "Stops the print service, which has been a common way into Windows.",
+ "cost": "Printing stops working, including Print to PDF.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "Spooler",
+   "start": 4
+  }
+ ]
+},
+{
+ "id": "no-bluetooth",
+ "goal": "cleanup",
+ "title": "Turn off Bluetooth",
+ "why": "Stops the Bluetooth service on a PC that only uses cables or USB dongles.",
+ "cost": "Bluetooth headsets, mice and controllers stop working.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "bthserv",
+   "start": 4
+  }
+ ]
+},
+{
+ "id": "small-crash-files",
+ "goal": "cleanup",
+ "title": "Save small crash files",
+ "why": "After a blue screen, Windows saves a few megabytes instead of a copy of its memory.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/memory-dump-file-options",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+   "name": "CrashDumpEnabled",
+   "dword": 3
+  }
+ ]
+},
+{
+ "id": "fast-shutdown",
+ "goal": "cleanup",
+ "title": "Don't wipe the page file at shutdown",
+ "why": "Some security guides make Windows overwrite its page file each time, which can add minutes to every shutdown.",
+ "cost": "Traces of what was in memory stay on the drive.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/shutdown-clear-virtual-memory-pagefile",
+ "actions": [
+  {
+   "do": "clear",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+   "name": "ClearPageFileAtShutdown",
+   "when": [
+    1
+   ]
+  }
+ ]
+},
+{
  "id": "classic-menu",
  "goal": "look",
  "title": "Bring back the full right-click menu",
@@ -1207,6 +1554,404 @@
  ]
 },
 {
+ "id": "blue-screen-details",
+ "goal": "look",
+ "title": "Show details on blue screens",
+ "why": "Adds the technical codes that help someone find the cause.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\CrashControl",
+   "name": "DisplayParameters",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "global-timers",
+ "goal": "experiments",
+ "title": "Let one app speed up the timer for all",
+ "why": "Since 2020, a program that asks for a finer timer only gets it for itself. This brings back the old behavior, which a few older games and frame limiters expect.",
+ "cost": "The processor wakes more often, so it uses more power.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "needs": [
+  {
+   "build": 22000
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+   "name": "GlobalTimerResolutionRequests",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "game-thread-priority",
+ "goal": "experiments",
+ "title": "Raise game priority in the media scheduler",
+ "why": "Gives threads that join the Games group a higher priority. Few games do, and Microsoft says one of these three values is unused.",
+ "recommended": false,
+ "risk": "safe",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+   "name": "GPU Priority",
+   "dword": 8
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+   "name": "Priority",
+   "dword": 6
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+   "name": "Scheduling Category",
+   "text": "High"
+  }
+ ]
+},
+{
+ "id": "fixed-time-slices",
+ "goal": "experiments",
+ "title": "Give every app equal time slices",
+ "why": "Short, fixed turns on the processor for every program, instead of longer ones for the program in front. Fans say aiming feels steadier.",
+ "cost": "The game in front loses its head start when the processor is full.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+   "name": "Win32PrioritySeparation",
+   "dword": 40
+  }
+ ]
+},
+{
+ "id": "kernel-in-memory",
+ "goal": "experiments",
+ "title": "Keep Windows itself in memory",
+ "why": "Stops Windows from moving idle parts of its own code to the drive.",
+ "cost": "Uses a little more memory.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2003/cc757875(v=ws.10)",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+   "name": "DisablePagingExecutive",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "cores-never-rest",
+ "goal": "experiments",
+ "title": "Never let processor cores rest",
+ "why": "Cores stay fully awake, so none has to wake up. It can help the timing of a PC whose power management is broken.",
+ "cost": "Much more heat and power, and usually lower boost speeds. Task Manager will show 100% use.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "community",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "5d76a2ca-e8c0-402f-a133-2158492d58ad",
+   "value": 1
+  }
+ ]
+},
+{
+ "id": "turbo-headroom",
+ "goal": "experiments",
+ "title": "Allow full turbo at once",
+ "why": "Lets the processor use its whole boost range as soon as it is plugged in.",
+ "cost": "Uses more power. Many processors ignore this and manage their own boost.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/legacy-config-options-perfboostpol",
+ "needs": [
+  "desktop"
+ ],
+ "actions": [
+  {
+   "do": "power",
+   "subgroup": "54533251-82be-4824-96c1-47b60b740d00",
+   "setting": "45bcc044-d885-43e2-8605-ee0ec6e96b59",
+   "value": 100
+  }
+ ]
+},
+{
+ "id": "gpu-scheduling-off",
+ "goal": "experiments",
+ "title": "Take scheduling back from the graphics card",
+ "why": "Turns off hardware-accelerated GPU scheduling. Some VR and capture setups run steadier without it.",
+ "cost": "DLSS Frame Generation stops working.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://devblogs.microsoft.com/directx/hardware-accelerated-gpu-scheduling/",
+ "needs": [
+  {
+   "build": 19041
+  }
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+   "name": "HwSchMode",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-overlays-at-all",
+ "goal": "experiments",
+ "title": "Turn off every display overlay",
+ "why": "A stronger version of the overlay plane fix, for flicker that comes back.",
+ "cost": "Windowed games and video use more power and can gain delay.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+   "name": "DisableOverlays",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "nvidia-full-clock",
+ "goal": "experiments",
+ "title": "Keep an NVIDIA card at full speed",
+ "why": "The card stops slowing down when a game leaves it idle for a moment.",
+ "cost": "Uses 15 to 40 watts more on the desktop, with more heat and fan noise.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "gpu_driver",
+   "vendor": "VEN_10DE",
+   "name": "DisableDynamicPstate",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "nvidia-no-hdcp",
+ "goal": "experiments",
+ "title": "Turn off copy protection on an NVIDIA card",
+ "why": "Skips the HDCP check between the card and the screen.",
+ "cost": "Netflix in 4K, Blu-ray and other protected video stop playing.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "gpu_driver",
+   "vendor": "VEN_10DE",
+   "name": "RMHdcpKeyglobZero",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "more-interrupts",
+ "goal": "experiments",
+ "title": "Use modern interrupts on USB, network and SSD",
+ "why": "Gives each of these its own message-based interrupts. Windows drivers already do this on almost every PC.",
+ "cost": "A driver that can't handle it may fail to start. Undo from Safe Mode if that happens.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/enabling-message-signaled-interrupts-in-the-registry",
+ "actions": [
+  {
+   "do": "device",
+   "target": "mouse_usb",
+   "key": "Interrupt Management\\MessageSignaledInterruptProperties",
+   "name": "MSISupported",
+   "dword": 1
+  },
+  {
+   "do": "device",
+   "target": "ethernet",
+   "key": "Interrupt Management\\MessageSignaledInterruptProperties",
+   "name": "MSISupported",
+   "dword": 1
+  },
+  {
+   "do": "device",
+   "target": "storage",
+   "key": "Interrupt Management\\MessageSignaledInterruptProperties",
+   "name": "MSISupported",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "small-input-queue",
+ "goal": "experiments",
+ "title": "Shorten the mouse and keyboard queue",
+ "why": "Windows holds up to 100 movements while it is busy. This lowers it to 16. The queue is normally empty, so expect no change.",
+ "cost": "Fast mice can skip when the processor is very busy.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters",
+   "name": "MouseDataQueueSize",
+   "dword": 16
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters",
+   "name": "KeyboardDataQueueSize",
+   "dword": 16
+  }
+ ]
+},
+{
+ "id": "less-file-records",
+ "goal": "experiments",
+ "title": "Keep fewer records about files",
+ "why": "Windows stops noting when each file was last opened, and stops making short names from the DOS era.",
+ "cost": "Some very old installers fail without short names.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+   "name": "NtfsDisableLastAccessUpdate",
+   "dword": 2147483649
+  },
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+   "name": "NtfsDisable8dot3NameCreation",
+   "dword": 1
+  }
+ ]
+},
+{
+ "id": "no-superfetch",
+ "goal": "experiments",
+ "title": "Turn off app preloading",
+ "why": "Stops SysMain, which loads apps you use often into memory ahead of time. Also turns off memory compression.",
+ "cost": "Apps open slower on hard drives, and a PC with little memory runs out sooner.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "community",
+ "actions": [
+  {
+   "do": "service",
+   "name": "SysMain",
+   "start": 4
+  }
+ ]
+},
+{
+ "id": "prefer-ipv4",
+ "goal": "experiments",
+ "title": "Prefer IPv4",
+ "why": "Uses IPv4 when a server offers both. It helps when your provider routes IPv6 badly.",
+ "cost": "Can be slower on networks built around IPv6.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters",
+   "name": "DisabledComponents",
+   "dword": 32
+  }
+ ]
+},
+{
+ "id": "no-teredo",
+ "goal": "experiments",
+ "title": "Turn off Teredo",
+ "why": "Stops an old way of carrying IPv6 over IPv4.",
+ "cost": "Xbox party chat and some Xbox multiplayer games need it.",
+ "recommended": false,
+ "risk": "trade_off",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition",
+   "name": "Teredo_State",
+   "text": "Disabled"
+  }
+ ]
+},
+{
  "id": "no-memory-integrity",
  "goal": "security",
  "title": "Turn off Memory Integrity",
@@ -1267,6 +2012,68 @@
    "key": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
    "name": "FeatureSettingsOverrideMask",
    "dword": 3
+  }
+ ]
+},
+{
+ "id": "games-skip-scan",
+ "goal": "security",
+ "title": "Leave game folders out of virus scans",
+ "why": "Defender stops checking files in your Steam, Epic and Riot folders as games load them. That can shorten loading and first-time stutter.",
+ "cost": "A virus that hides in a game folder, for example in a mod, goes unnoticed.",
+ "recommended": false,
+ "risk": "security",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/defender-endpoint/configure-exclusions-microsoft-defender-antivirus",
+ "actions": [
+  {
+   "do": "skip_game_scans"
+  }
+ ]
+},
+{
+ "id": "no-smartscreen",
+ "goal": "security",
+ "title": "Turn off SmartScreen",
+ "why": "Windows no longer checks downloaded programs against its list of known bad ones.",
+ "cost": "No warning before a dangerous download runs. The gain in games is nothing.",
+ "recommended": false,
+ "risk": "security",
+ "takes": "now",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-smartscreen",
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+   "name": "EnableSmartScreen",
+   "dword": 0
+  }
+ ]
+},
+{
+ "id": "no-defender",
+ "goal": "security",
+ "title": "Turn off Defender's real-time scan",
+ "why": "Windows stops checking files and programs as they open. Leaving out only game folders gives most of the gain.",
+ "cost": "No virus protection. Only for a PC with nothing private on it.",
+ "recommended": false,
+ "risk": "security",
+ "takes": "restart",
+ "basis": "microsoft",
+ "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender",
+ "needs": [
+  "tamper_off"
+ ],
+ "actions": [
+  {
+   "do": "registry",
+   "hive": "hklm",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
+   "name": "DisableRealtimeMonitoring",
+   "dword": 1
   }
  ]
 }

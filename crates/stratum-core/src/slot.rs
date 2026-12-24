@@ -26,6 +26,12 @@ pub enum Slot {
     Boot { entry: String, element: String },
     /// An app installed for the signed-in user. The value is its family name.
     App { name: String },
+    /// A display's refresh rate, by Windows' name for the display.
+    Refresh { display: String },
+    /// A folder Defender's real-time scan leaves out.
+    ScanSkip { path: String },
+    /// Stratum's own scheduled task, which sets changes again after a Windows update.
+    Keeper,
 }
 
 /// Registry data is kept as its raw type and bytes, so any type comes back exactly as it was.
@@ -38,9 +44,15 @@ pub enum Value {
         #[serde(serialize_with = "to_hex", deserialize_with = "from_hex")]
         bytes: Vec<u8>,
     },
-    Number { n: u32 },
-    Bool { on: bool },
-    Text { text: String },
+    Number {
+        n: u32,
+    },
+    Bool {
+        on: bool,
+    },
+    Text {
+        text: String,
+    },
 }
 
 pub const REG_SZ: u32 = 1;
@@ -108,6 +120,9 @@ fn from_hex<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
 /// Added to a service's start type 2 when Windows waits a while before starting it.
 pub const DELAYED: u32 = 0x100;
 
+/// The name of the task behind [`Slot::Keeper`].
+pub const KEEPER: &str = r"\Stratum\Keep my choices";
+
 const START_TYPES: [&str; 5] = ["boot", "system", "automatic", "manual", "disabled"];
 
 impl Slot {
@@ -117,6 +132,10 @@ impl Slot {
             (Self::App { .. }, Value::Absent) => "not installed".into(),
             (Self::App { .. }, _) => "installed".into(),
             (Self::Boot { .. }, Value::Absent) => "Windows default".into(),
+            (Self::ScanSkip { .. }, Value::Absent) => "scanned".into(),
+            (Self::ScanSkip { .. }, _) => "not scanned".into(),
+            (Self::Keeper, Value::Absent) => "off".into(),
+            (Self::Refresh { .. }, Value::Number { n }) => format!("{n} Hz"),
             (_, Value::Absent) => "not set".into(),
             (Self::Service { .. }, Value::Number { n }) => match START_TYPES.get((n & !DELAYED) as usize) {
                 Some(s) if n & DELAYED != 0 => format!("{s}, delayed"),
@@ -149,6 +168,11 @@ impl fmt::Display for Slot {
             Self::Task { path } => write!(f, "scheduled task {path}"),
             Self::Boot { element, .. } => write!(f, "boot setting {element}"),
             Self::App { name } => write!(f, "app {name}"),
+            Self::Refresh { display } => {
+                write!(f, "refresh rate of {}", display.trim_start_matches(r"\\.\"))
+            }
+            Self::ScanSkip { path } => write!(f, "Defender scan of {path}"),
+            Self::Keeper => write!(f, "scheduled task {KEEPER}"),
         }
     }
 }

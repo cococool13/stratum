@@ -1,0 +1,99 @@
+/* Shared by the website and the app. Colors come from directions.json. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+:root {
+  --line: color-mix(in oklab, var(--fg) 17%, transparent);
+  --wash: color-mix(in oklab, var(--fg) 8%, transparent);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", monospace;
+}
+body {
+  margin: 0;
+  font: 400 16px/1.5 "Gabarito Variable", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg);
+  color: var(--fg);
+}
+code {
+  font: 400 0.86em/1.6 var(--mono);
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd,
+figure,
+pre {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+ol,
+ul {
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+::selection {
+  background: var(--selection-bg);
+  color: var(--selection-fg);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.dot {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.dot::before {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: transform 0.25s var(--ease);
+}
+.dot:hover::before {
+  transform: scale(1.2);
+}
+.dot:active::before {
+  transform: scale(0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

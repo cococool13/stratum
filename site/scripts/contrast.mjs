@@ -19,27 +19,19 @@ const ratio = (a, b) => {
 
 // [foreground, background, minimum, what]
 const PAIRS = [
-  ["hero-fg", "hero-deep", 4.5, "hero headline"],
-  ["hero-fg-2", "hero-deep", 4.5, "hero body"],
-  ["paper-fg", "paper-bg", 4.5, "paper body"],
-  ["paper-fg-2", "paper-bg", 4.5, "paper secondary"],
-  ["paper-fg-3", "paper-bg", 4.5, "search placeholder"],
-  ["paper-line", "paper-bg", 1.6, "paper hairline (decorative)"],
-  ["paper-accent", "paper-bg", 4.5, "paper accent text"],
-  ["deep-fg", "deep-bg", 4.5, "deep body"],
-  ["deep-fg-2", "deep-bg", 4.5, "deep secondary"],
-  ["deep-accent", "deep-bg", 4.5, "deep accent text"],
-  ["screen-fg", "screen-bg", 4.5, "command text"],
-  ["deep-fg", "screen-bg", 4.5, "copy button on the command bar"],
-  ["cta-fg", "cta-bg", 4.5, "skip link"],
+  ["fg", "bg", 4.5, "text"],
+  ["fg", "alt", 4.5, "text on the second ground"],
+  ["fg-2", "bg", 4.5, "secondary text"],
+  ["fg-2", "alt", 4.5, "secondary text on the second ground"],
+  ["accent", "bg", 4.5, "accent text and focus ring"],
+  ["accent", "alt", 4.5, "accent text on the second ground"],
+  ["cta-fg", "cta-bg", 4.5, "main button"],
+  ["cta-bg", "bg", 3, "main button against the page"],
   ["selection-fg", "selection-bg", 4.5, "::selection"],
-  ["focus-deep", "deep-bg", 3, "focus ring on deep"],
-  ["focus-hero", "hero-deep", 3, "focus ring on hero"],
-  ["focus-paper", "paper-bg", 3, "focus ring on paper"],
 ];
 
 let fail = 0;
-for (const [key, d] of Object.entries(dirs)) {
+for (const d of Object.values(dirs)) {
   const t = d.tokens;
   console.log(`\n${d.label}`);
   for (const [fg, bg, min, what] of PAIRS) {
@@ -48,7 +40,6 @@ for (const [key, d] of Object.entries(dirs)) {
     if (!ok) fail++;
     console.log(`  ${ok ? "pass" : "FAIL"}  ${r.toFixed(2).padStart(5)}:1  >= ${min}  ${what} (${fg} ${t[fg]} on ${bg} ${t[bg]})`);
   }
-  void key;
 }
 console.log(fail ? `\n${fail} pair(s) below WCAG AA` : "\nall pairs pass WCAG AA");
 process.exit(fail ? 1 : 0);

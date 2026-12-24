@@ -2,7 +2,6 @@
 resolver = "3"
 members = [
     "crates/stratum-core",
-    "crates/stratum-theme",
     "crates/stratum-cli",
     "crates/stratum-gui",
 ]

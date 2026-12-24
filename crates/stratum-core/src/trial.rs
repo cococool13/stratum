@@ -101,8 +101,7 @@ fn sign_flip(differences: &[f64]) -> f64 {
     let slack = seen * 1e-12;
     let extreme = (0..all)
         .filter(|signs| {
-            let sum: f64 =
-                differences.iter().enumerate().map(|(i, d)| if signs >> i & 1 == 1 { -d } else { *d }).sum();
+            let sum: f64 = differences.iter().enumerate().map(|(i, d)| if signs >> i & 1 == 1 { -d } else { *d }).sum();
             sum.abs() >= seen - slack
         })
         .count();
@@ -136,9 +135,7 @@ mod tests {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             f64::from(u32::try_from(seed >> 32).unwrap()) / f64::from(u32::MAX) - 0.5
         };
-        let wolves = (0..4000)
-            .filter(|_| sign_flip(&std::array::from_fn::<f64, 8, _>(|_| noise())) <= 0.05)
-            .count();
+        let wolves = (0..4000).filter(|_| sign_flip(&std::array::from_fn::<f64, 8, _>(|_| noise())) <= 0.05).count();
         assert!((100..=230).contains(&wolves), "{wolves} of 4000");
     }
 
@@ -149,7 +146,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             let mut host = SimHost::example();
             let start = host.clone();
-            let p = plan(&Pc::example(), &host);
+            let p = plan(&Pc::example(), &host, &crate::ledger::Ledger::default());
             let item = p.get("pcie-awake").unwrap();
             let runs = Cell::new(0.0);
             // The engine holds the host, so ask the ledger whether the rule is on.

@@ -9,6 +9,17 @@ pub struct Device {
     pub name: String,
     /// The path under `HKLM\SYSTEM\CurrentControlSet\Enum`.
     pub path: String,
+    /// The driver version, for graphics cards.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub driver: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Board {
+    pub maker: String,
+    pub model: String,
+    pub bios_maker: String,
+    pub bios: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +33,8 @@ pub struct Memory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Display {
     pub name: String,
+    /// Windows' own name for it, such as `\\.\DISPLAY1`.
+    pub device: String,
     pub width: u32,
     pub height: u32,
     pub hz: u32,
@@ -51,17 +64,25 @@ pub struct Pc {
     pub threads: Vec<Thread>,
     pub gpus: Vec<Device>,
     pub ethernet: Vec<Device>,
+    /// NVMe drives.
+    pub storage: Vec<Device>,
     /// The USB controllers that mice are plugged into.
     pub mouse_usb: Vec<String>,
     #[serde(default)]
     pub displays: Vec<Display>,
     pub memory: Memory,
+    pub board: Board,
+    /// Where Steam, Epic and Riot keep their games.
+    pub game_folders: Vec<String>,
     pub laptop: bool,
     pub admin: bool,
     /// Set when Stratum runs as a different account than the one signed in.
     pub running_as: Option<String>,
     pub rebar: Option<bool>,
     pub secure_boot: bool,
+    /// The Windows drive is encrypted, so BIOS changes can ask for the recovery key.
+    pub bitlocker: bool,
+    pub tamper_protection: bool,
     pub game_bar: bool,
     pub vcache_driver: bool,
     pub anti_cheats: Vec<AntiCheat>,
@@ -123,12 +144,18 @@ impl Pc {
         match target {
             Target::Gpu => Box::new(self.gpus.iter().map(|d| d.path.as_str())),
             Target::Ethernet => Box::new(self.ethernet.iter().map(|d| d.path.as_str())),
+            Target::Storage => Box::new(self.storage.iter().map(|d| d.path.as_str())),
             Target::MouseUsb => Box::new(self.mouse_usb.iter().map(String::as_str)),
         }
     }
 
     /// A made-up gaming PC, used in tests and wherever Stratum runs outside Windows.
     pub fn example() -> Self {
+        let device = |name: &str, id: &str| Device {
+            name: name.into(),
+            path: format!(r"PCI\{id}\EXAMPLE"),
+            driver: String::new(),
+        };
         let threads = (0..16)
             .map(|n| Thread { id: 256 + u32::from(n), logical: n, core: n & !1, class: 0, cache: 0, cache_mb: 96 })
             .collect();
@@ -138,27 +165,35 @@ impl Pc {
             cpu: "AMD Ryzen 7 9800X3D".into(),
             threads,
             gpus: vec![Device {
-                name: "NVIDIA GeForce RTX 5080".into(),
-                path: r"PCI\VEN_10DE&DEV_2C02\EXAMPLE".into(),
+                driver: "32.0.16.1062".into(),
+                ..device("NVIDIA GeForce RTX 5080", "VEN_10DE&DEV_2C02")
             }],
-            ethernet: vec![Device {
-                name: "Realtek Gaming 2.5GbE".into(),
-                path: r"PCI\VEN_10EC&DEV_8125\EXAMPLE".into(),
-            }],
+            ethernet: vec![device("Realtek Gaming 2.5GbE", "VEN_10EC&DEV_8125")],
+            storage: vec![device("Samsung SSD 990 PRO 2TB", "VEN_144D&DEV_A80C")],
             mouse_usb: vec![r"PCI\VEN_1022&DEV_15B6\EXAMPLE".into()],
             displays: vec![Display {
                 name: "Main display".into(),
+                device: r"\\.\DISPLAY1".into(),
                 width: 2560,
                 height: 1440,
                 hz: 60,
                 max_hz: 240,
             }],
             memory: Memory { gb: 32, sticks: 2, speed: 4800, rated: 6000 },
+            board: Board {
+                maker: "Micro-Star International Co., Ltd.".into(),
+                model: "MAG X870 TOMAHAWK WIFI".into(),
+                bios_maker: "American Megatrends International, LLC.".into(),
+                bios: "1.A40".into(),
+            },
+            game_folders: vec![r"D:\SteamLibrary\steamapps\common".into()],
             laptop: false,
             admin: true,
             running_as: None,
-            rebar: Some(true),
+            rebar: Some(false),
             secure_boot: true,
+            bitlocker: false,
+            tamper_protection: true,
             game_bar: true,
             vcache_driver: true,
             anti_cheats: vec![],

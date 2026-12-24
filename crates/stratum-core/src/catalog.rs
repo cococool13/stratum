@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::slot::{Hive, Value};
+use crate::slot::{Hive, REG_QWORD, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,12 +15,13 @@ pub enum Goal {
     Privacy,
     Cleanup,
     Look,
+    Experiments,
     Security,
 }
 
 impl Goal {
-    pub const ALL: [Self; 6] =
-        [Self::Repair, Self::Games, Self::Privacy, Self::Cleanup, Self::Look, Self::Security];
+    pub const ALL: [Self; 7] =
+        [Self::Repair, Self::Games, Self::Privacy, Self::Cleanup, Self::Look, Self::Experiments, Self::Security];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -29,6 +30,7 @@ impl Goal {
             Self::Privacy => "Privacy",
             Self::Cleanup => "Cleanup",
             Self::Look => "Look and feel",
+            Self::Experiments => "Experiments",
             Self::Security => "Security trade-offs",
         }
     }
@@ -40,6 +42,7 @@ impl Goal {
             Self::Privacy => "Send less to Microsoft",
             Self::Cleanup => "Remove ads, widgets and unused apps",
             Self::Look => "Menus, File Explorer and the taskbar",
+            Self::Experiments => "Unproven tweaks. Test one before you keep it",
             Self::Security => "A little more speed, a lot less protection",
         }
     }
@@ -106,7 +109,12 @@ impl Basis {
 pub enum Need {
     Desktop,
     Hybrid,
+    SplitCache,
     NotSplitCache,
+    /// This anti-cheat is installed.
+    Has(AntiCheat),
+    /// Windows' own lock on Defender settings is off.
+    TamperOff,
     Build(u32),
     Threads(usize),
 }
@@ -137,12 +145,14 @@ pub enum Target {
     Gpu,
     MouseUsb,
     Ethernet,
+    Storage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Data {
     Dword { dword: u32 },
+    Qword { qword: u64 },
     Text { text: String },
 }
 
@@ -150,6 +160,7 @@ impl Data {
     pub fn value(&self) -> Value {
         match self {
             Self::Dword { dword } => Value::dword(*dword),
+            Self::Qword { qword } => Value::Raw { ty: REG_QWORD, bytes: qword.to_le_bytes().to_vec() },
             Self::Text { text } => Value::string(text),
         }
     }
@@ -164,9 +175,18 @@ pub enum Action {
         name: String,
         #[serde(flatten)]
         data: Data,
+        /// Other numbers that mean the same, so they are left alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        same: Vec<u32>,
     },
     /// One `item=value;` inside a string that holds several.
-    ListItem { hive: Hive, key: String, name: String, item: String, value: String },
+    ListItem {
+        hive: Hive,
+        key: String,
+        name: String,
+        item: String,
+        value: String,
+    },
     /// Deletes a value. With `when`, only if it holds one of these numbers.
     Clear {
         hive: Hive,
@@ -175,7 +195,10 @@ pub enum Action {
         #[serde(default)]
         when: Vec<u32>,
     },
-    Service { name: String, start: u32 },
+    Service {
+        name: String,
+        start: u32,
+    },
     /// Plugged-in value in the active plan. With `above`, only lowers a value higher than that.
     Power {
         subgroup: String,
@@ -184,16 +207,46 @@ pub enum Action {
         #[serde(default)]
         above: Option<u32>,
     },
-    Task { path: String, enabled: bool },
+    Task {
+        path: String,
+        enabled: bool,
+    },
     /// Removes an override from the boot entry, so Windows decides again.
-    BootDefault { element: String },
-    RemoveApp { name: String },
+    BootDefault {
+        element: String,
+    },
+    RemoveApp {
+        name: String,
+    },
     /// A value under a device's own `Device Parameters`.
-    Device { target: Target, key: String, name: String, dword: u32 },
+    Device {
+        target: Target,
+        key: String,
+        name: String,
+        dword: u32,
+    },
     /// A driver option. Skipped when the driver does not offer it.
-    Driver { target: Target, name: String, text: String },
+    Driver {
+        target: Target,
+        name: String,
+        text: String,
+    },
+    /// A number in the graphics driver's own settings, for cards from one maker.
+    GpuDriver {
+        vendor: String,
+        name: String,
+        dword: u32,
+    },
+    /// Every display at the fastest rate it offers for its resolution.
+    TopRefresh,
+    /// Leaves game libraries out of Defender's real-time scan.
+    SkipGameScans,
+    /// Sets everything again after a Windows update changed it.
+    KeepAfterUpdates,
     /// Sends a device's interrupts to a fast core that is not the first one.
-    InterruptCore { target: Target },
+    InterruptCore {
+        target: Target,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,34 +329,31 @@ mod tests {
             assert!(!r.recommended || r.risk == Risk::Safe, "{}: only safe rules are recommended", r.id);
             assert!(r.risk == Risk::Safe || r.cost.is_some(), "{}: says it has a cost but not which", r.id);
             assert!((r.goal == Goal::Security) == (r.risk == Risk::Security), "{}", r.id);
+            assert!(r.goal != Goal::Experiments || !r.recommended, "{}: unproven, so never a default", r.id);
             let documented = matches!(r.basis, Basis::Microsoft | Basis::Vendor);
             assert!(!documented || r.source.is_some(), "{}: claims documentation, links none", r.id);
         }
         for m in myths() {
             assert!(ids.insert(&m.id), "{} appears twice", m.id);
         }
-        for url in rules().iter().filter_map(|r| r.source.as_ref()).chain(myths().iter().filter_map(|m| m.source.as_ref())) {
+        for url in
+            rules().iter().filter_map(|r| r.source.as_ref()).chain(myths().iter().filter_map(|m| m.source.as_ref()))
+        {
             assert!(url.starts_with("https://"), "{url}");
         }
     }
 
-    /// Two rules on one setting would fight, and the order they ran in would decide.
+    /// Rules may compete for one setting, as long as only one of them is on by default.
     #[test]
-    fn no_two_rules_touch_the_same_setting() {
+    fn no_two_defaults_touch_the_same_setting() {
         let mut seen = BTreeSet::new();
-        for (r, a) in rules().iter().flat_map(|r| r.actions.iter().map(move |a| (r, a))) {
+        for (r, a) in rules().iter().filter(|r| r.recommended).flat_map(|r| r.actions.iter().map(move |a| (r, a))) {
             let place = match a {
                 Action::Registry { hive, key, name, .. }
                 | Action::ListItem { hive, key, name, .. }
                 | Action::Clear { hive, key, name, .. } => format!("{hive:?} {key} {name}"),
-                Action::Service { name, .. } => format!("service {name}"),
                 Action::Power { setting, .. } => format!("power {setting}"),
-                Action::Task { path, .. } => format!("task {path}"),
-                Action::BootDefault { element } => format!("boot {element}"),
-                Action::RemoveApp { name } => format!("app {name}"),
-                Action::Device { target, name, .. } => format!("{target:?} device {name}"),
-                Action::Driver { target, name, .. } => format!("{target:?} driver {name}"),
-                Action::InterruptCore { target } => format!("{target:?} core"),
+                other => format!("{other:?}"),
             };
             assert!(seen.insert(place.to_ascii_lowercase()), "{}: {place} is taken", r.id);
         }

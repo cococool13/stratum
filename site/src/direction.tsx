@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import directions from "./directions.json";
 
 export type DirectionId = keyof typeof directions;
-export type Direction = (typeof directions)[DirectionId];
 export const DIRECTIONS = directions;
 const IDS = Object.keys(directions) as DirectionId[];
 const KEY = "stratum.direction";
@@ -14,30 +13,37 @@ function stored(): DirectionId {
   } catch {
     /* storage blocked */
   }
-  return "oxide";
+  return matchMedia("(prefers-color-scheme: light)").matches ? "moon" : "oxide";
 }
 
-function paint(id: DirectionId) {
-  const d = directions[id];
+const heard = new Set<() => void>();
+let now = stored();
+
+function paint() {
+  const d = directions[now];
   const root = document.documentElement;
   for (const [k, v] of Object.entries(d.tokens)) root.style.setProperty(`--${k}`, v);
-  root.dataset.direction = id;
   root.style.colorScheme = d.scheme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", d.tokens["hero-deep"]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", d.tokens.bg);
+  heard.forEach((f) => f());
 }
 
 // Runs on import, so the first frame already has its colors.
-paint(stored());
+paint();
 
-export function useDirection() {
-  const [id, set] = useState(stored);
-  useEffect(() => {
-    paint(id);
-    try {
-      localStorage.setItem(KEY, id);
-    } catch {
-      /* storage blocked */
-    }
-  }, [id]);
-  return { id, next: () => set(IDS[(IDS.indexOf(id) + 1) % IDS.length]) };
+export function nextDirection() {
+  now = IDS[(IDS.indexOf(now) + 1) % IDS.length];
+  try {
+    localStorage.setItem(KEY, now);
+  } catch {
+    /* storage blocked */
+  }
+  paint();
 }
+
+export const watchDirection = (f: () => void) => {
+  heard.add(f);
+  return () => heard.delete(f);
+};
+export const direction = () => directions[now];
+export const useDirection = () => useSyncExternalStore(watchDirection, direction);

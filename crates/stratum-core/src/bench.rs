@@ -1,13 +1,14 @@
-//! How quickly Windows wakes a waiting thread. Games lean on this many times per frame.
+//! Two quick measurements games lean on many times per frame: how soon Windows wakes a waiting
+//! thread, and how long memory takes to answer.
 
 use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Bounces a message between two threads for `length` and returns the 99th percentile one-way
-/// delay in microseconds. Short pauses between rounds give cores the chance to fall asleep, the
+/// Bounces a message between two threads for `length` and returns the one-way delays in
+/// microseconds. Short pauses between rounds give cores the chance to fall asleep, the
 /// way they do between frames.
-pub fn wakeup_p99(length: Duration) -> f64 {
+pub fn wakeups(length: Duration) -> Vec<f64> {
     let (ping, on_ping) = sync_channel::<()>(0);
     let (pong, on_pong) = sync_channel::<()>(0);
     let echo = thread::spawn(move || while on_ping.recv().is_ok() && pong.send(()).is_ok() {});
@@ -23,7 +24,35 @@ pub fn wakeup_p99(length: Duration) -> f64 {
     }
     drop(ping);
     let _ = echo.join();
-    percentile(&mut trips, 0.99)
+    trips
+}
+
+/// The slowest 1% of wake-ups, in microseconds.
+pub fn wakeup_p99(length: Duration) -> f64 {
+    percentile(&mut wakeups(length), 0.99)
+}
+
+/// How long one read from memory takes, in nanoseconds. Each read says where the next one is, so
+/// the processor can't fetch ahead, and the 256 MB it wanders through don't fit in any cache.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+pub fn memory_ns() -> f64 {
+    const LINES: usize = 1 << 22;
+    const READS: usize = 5_000_000;
+    let mut next: Vec<[u32; 16]> = vec![[0; 16]; LINES];
+    // A full-period generator visits every line once in a scattered order.
+    let mut at = 0_usize;
+    for _ in 0..LINES {
+        let to = (at.wrapping_mul(1_664_525) + 1_013_904_223) % LINES;
+        next[at][0] = to as u32;
+        at = to;
+    }
+    let begin = Instant::now();
+    for _ in 0..READS {
+        at = next[at][0] as usize;
+    }
+    let spent = begin.elapsed();
+    std::hint::black_box(at);
+    spent.as_nanos() as f64 / READS as f64
 }
 
 pub fn percentile(values: &mut [f64], at: f64) -> f64 {
@@ -40,6 +69,7 @@ mod tests {
     #[test]
     fn measures_something_real() {
         assert!(wakeup_p99(Duration::from_millis(50)) > 0.0);
+        assert!(memory_ns() > 1.0);
         assert!((percentile(&mut [3.0, 1.0, 2.0], 0.5) - 2.0).abs() < f64::EPSILON);
         assert!(percentile(&mut [], 0.5).abs() < f64::EPSILON);
     }

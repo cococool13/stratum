@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Setup still asks for the language, the disk and the license. This only answers what comes after. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+{oldpc}
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
@@ -21,7 +22,7 @@
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
           <Description>Apply the choices made in Stratum</Description>
-          <CommandLine>{command}</CommandLine>
+          <CommandLine>&quot;C:\Program Files\Stratum\stratum.exe&quot; apply --file &quot;C:\Program Files\Stratum\choices.txt&quot;</CommandLine>
         </SynchronousCommand>
       </FirstLogonCommands>
     </component>

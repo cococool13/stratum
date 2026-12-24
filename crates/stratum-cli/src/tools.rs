@@ -87,10 +87,13 @@ pub fn pc(ink: &Ink, json: bool) -> Answered {
         ("Processor", format!("{}, {} threads", pc.cpu, pc.threads.len())),
         (
             "Memory",
-            format!(
-                "{} GB, {} sticks at {} MT/s (rated {})",
-                pc.memory.gb, pc.memory.sticks, pc.memory.speed, pc.memory.rated
-            ),
+            match pc.memory.speed {
+                0 => format!("{} GB", pc.memory.gb),
+                speed => format!(
+                    "{} GB, {} sticks at {speed} MT/s (rated {})",
+                    pc.memory.gb, pc.memory.sticks, pc.memory.rated
+                ),
+            },
         ),
     ];
     rows.extend(pc.gpus.iter().map(|g| ("Graphics", format!("{} {}", g.name, g.driver))));

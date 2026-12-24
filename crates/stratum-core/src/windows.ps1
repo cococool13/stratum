@@ -63,7 +63,8 @@ function Room($need) {
 
 function DiskPart($lines) {
   $script = Join-Path $Work 'diskpart.txt'
-  $lines | Set-Content $script -Encoding Unicode
+  # The disk tool can't read Unicode, and every path given to it is plain ASCII.
+  $lines | Set-Content $script -Encoding ASCII
   $said = diskpart.exe /s $script
   $code = $LASTEXITCODE
   Remove-Item $script -Force
@@ -159,28 +160,20 @@ function FromIso([scriptblock]$body) {
 }
 
 function MakeIso {
-  Say 'Finding the ISO tool'
-  $places = @(
-    "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
-    "$env:ProgramFiles\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
-    "${env:ProgramFiles(x86)}\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\*\Oscdimg\oscdimg.exe"
-  )
-  $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $tool) {
-    winget install --id Microsoft.OSCDIMG --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null
-    $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
-  }
-  if (-not $tool) { throw "Microsoft's ISO tool isn't installed. Run: winget install Microsoft.OSCDIMG" }
-  $signed = Get-AuthenticodeSignature $tool.FullName
-  if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-    throw "$($tool.FullName) isn't signed by Microsoft."
-  }
-
   Room 25GB
   $files = Join-Path $big 'iso'
   $mount = Join-Path $big 'mount'
   $wim = Join-Path $files 'sources\install.wim'
   New-Item -ItemType Directory $files, $mount | Out-Null
+
+  # Microsoft doesn't sign this copy, so only this exact file may run.
+  Say "Getting Microsoft's ISO tool"
+  $tool = Join-Path $big 'oscdimg.exe'
+  curl.exe -fsSL --proto '=https' -o $tool 'https://msdl.microsoft.com/download/symbols/oscdimg.exe/688CABB065000/oscdimg.exe'
+  Need "Downloading Microsoft's ISO tool"
+  if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne '2000160B2C5044691B2F9A0AC308E5207F273D4880A572457AF16D05886BA861') {
+    throw "The download of Microsoft's ISO tool was damaged. Try again."
+  }
 
   Say 'Copying Windows files'
   FromIso {
@@ -208,7 +201,7 @@ function MakeIso {
     # Relative paths, because this option can't hold a path with spaces.
     $boot = if (Test-Path 'boot\etfsboot.com') { '2#p0,e,bboot\etfsboot.com#pEF,e,befi\microsoft\boot\efisys.bin' }
             else { '1#pEF,e,befi\microsoft\boot\efisys.bin' }
-    & $tool.FullName -m -o -u2 -udfver102 "-bootdata:$boot" . $Out | Out-Null
+    & $tool -m -o -u2 -udfver102 "-bootdata:$boot" . $Out | Out-Null
     Need 'Writing the ISO'
   } finally { Pop-Location }
 }
@@ -230,7 +223,12 @@ function PickDrive {
 }
 
 function Letter($vhd) {
-  $letter = (Get-DiskImage -ImagePath $vhd | Get-Disk | Get-Partition | Where-Object DriveLetter | Select-Object -First 1).DriveLetter
+  $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+  $find = { $disk | Get-Partition | Where-Object GptType -eq '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' | Select-Object -First 1 }
+  $part = & $find
+  # Windows can be set not to give new disks a letter.
+  if ($part -and -not $part.DriveLetter) { $part | Add-PartitionAccessPath -AssignDriveLetter; $part = & $find }
+  $letter = $part.DriveLetter
   if (-not $letter) { throw 'Windows gave the virtual disk no drive letter.' }
   "${letter}:"
 }

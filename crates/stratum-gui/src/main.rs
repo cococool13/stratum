@@ -7,7 +7,7 @@ mod worker;
 
 use std::borrow::Cow;
 
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Window, WindowBuilder};
@@ -50,6 +50,16 @@ enum Ask {
     },
 }
 
+const WIDTH: f64 = 1180.0;
+const HEIGHT: f64 = 800.0;
+/// Room for the taskbar and the window's own title bar.
+const EDGES: f64 = 90.0;
+
+/// The window's size on a screen this big, so a small laptop never gets one that hangs off the edge.
+fn fit(width: f64, height: f64) -> (f64, f64) {
+    (WIDTH.min(width - 24.0), HEIGHT.min(height - EDGES))
+}
+
 enum Tell {
     Page(String),
     Colors(u32, u32),
@@ -65,13 +75,20 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let events = EventLoopBuilder::<Tell>::with_user_event().build();
-    let window = WindowBuilder::new()
+    let mut window = WindowBuilder::new()
         .with_title("Stratum")
-        .with_inner_size(LogicalSize::new(1180.0, 800.0))
+        .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
         .with_min_inner_size(LogicalSize::new(760.0, 560.0))
-        .with_visible(false)
-        .build(&events)
-        .map_err(|e| e.to_string())?;
+        .with_visible(false);
+    if let Some(screen) = events.primary_monitor() {
+        let size = screen.size().to_logical::<f64>(screen.scale_factor());
+        let (width, height) = fit(size.width, size.height);
+        // Centered in the space above the taskbar.
+        window = window
+            .with_inner_size(LogicalSize::new(width, height))
+            .with_position(LogicalPosition::new((size.width - width) / 2.0, (size.height - EDGES - height) / 2.0));
+    }
+    let window = window.build(&events).map_err(|e| e.to_string())?;
     let to_page = events.create_proxy();
     let jobs = worker::start(move |news: News| {
         let tell = match news {

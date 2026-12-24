@@ -62,6 +62,8 @@ pub fn system32(name: &str) -> PathBuf {
 pub fn command(name: &str) -> Command {
     let mut c = Command::new(system32(name));
     c.creation_flags(CREATE_NO_WINDOW);
+    // Started from PowerShell 7, this points at modules that Windows PowerShell can't load.
+    c.env_remove("PSModulePath");
     c
 }
 

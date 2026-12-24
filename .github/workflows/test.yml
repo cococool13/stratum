@@ -45,11 +45,13 @@ jobs:
       - run: cargo build --release
       - name: Apply and undo every rule on this machine
         run: |
-          # One rule copies the stratum.exe that sits next to the running program, here the test.
-          Copy-Item target/release/stratum.exe (New-Item -ItemType Directory -Force target/debug/deps) -Force
+          # One rule needs Stratum's own copy, which it can't make from here: a test has no stratum.exe next to it.
+          Copy-Item target/release/stratum.exe (New-Item -ItemType Directory -Force "$env:ProgramFiles/Stratum")
           cargo test -p stratum-core -- --ignored --nocapture
       - name: The real commands, on real Windows
+        if: ${{ !cancelled() }}
         run: |
+          Remove-Item "$env:ProgramFiles/Stratum/stratum.exe" -ErrorAction SilentlyContinue
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $s = './target/release/stratum.exe'
@@ -62,9 +64,11 @@ jobs:
           & $s bench
           Set-Content choices.txt 'file-extensions'
           & $s apply --file choices.txt
+          & $s apply keep-after-updates
           & $s apply --changed-back
           & $s undo
       - name: Open the app and take its picture
+        if: ${{ !cancelled() }}
         run: |
           $app = Start-Process ./target/release/stratum-gui.exe -PassThru
           Start-Sleep 25
@@ -111,6 +115,7 @@ jobs:
           Dismount-DiskImage C:\mine.iso | Out-Null
           Remove-Item C:\mine.iso
       - name: Make a second Windows, start it over, and delete it
+        if: ${{ !cancelled() }}
         run: |
           foreach ($do in @('make', '--iso', 'C:\win.iso'), @('reset'), @('remove')) {
             ./target/release/stratum.exe second @do

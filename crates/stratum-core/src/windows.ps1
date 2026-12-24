@@ -159,6 +159,23 @@ function FromIso([scriptblock]$body) {
 }
 
 function MakeIso {
+  Say 'Finding the ISO tool'
+  $places = @(
+    "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
+    "$env:ProgramFiles\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
+    "${env:ProgramFiles(x86)}\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\*\Oscdimg\oscdimg.exe"
+  )
+  $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $tool) {
+    winget install --id Microsoft.OSCDIMG --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null
+    $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
+  }
+  if (-not $tool) { throw "Microsoft's ISO tool isn't installed. Run: winget install Microsoft.OSCDIMG" }
+  $signed = Get-AuthenticodeSignature $tool.FullName
+  if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    throw "$($tool.FullName) isn't signed by Microsoft."
+  }
+
   Room 25GB
   $files = Join-Path $big 'iso'
   $mount = Join-Path $big 'mount'
@@ -184,23 +201,6 @@ function MakeIso {
     else { Dismount-WindowsImage -Path $mount -Discard | Out-Null }
   }
   (Get-Content $answers -Raw).Replace('amd64', $arch) | Set-Content (Join-Path $files 'autounattend.xml') -Encoding UTF8
-
-  Say 'Finding the ISO tool'
-  $places = @(
-    "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
-    "$env:ProgramFiles\WinGet\Packages\Microsoft.OSCDIMG*\oscdimg.exe",
-    "${env:ProgramFiles(x86)}\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\*\Oscdimg\oscdimg.exe"
-  )
-  $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $tool) {
-    winget install --id Microsoft.OSCDIMG --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null
-    $tool = Get-Item $places -ErrorAction SilentlyContinue | Select-Object -First 1
-  }
-  if (-not $tool) { throw "Microsoft's ISO tool isn't installed. Run: winget install Microsoft.OSCDIMG" }
-  $signed = Get-AuthenticodeSignature $tool.FullName
-  if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-    throw "$($tool.FullName) isn't signed by Microsoft."
-  }
 
   Say 'Writing the ISO'
   Push-Location $files

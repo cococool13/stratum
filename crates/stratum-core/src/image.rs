@@ -59,7 +59,7 @@ impl Image {
     /// The answer file that finishes Setup and applies the chosen rules at the first sign-in.
     pub fn answers(&self) -> String {
         let old = if self.old_pc && self.out.is_some() { include_str!("oldpc.xml") } else { "" };
-        include_str!("unattend.xml").replace("{oldpc}\n", old).replace("{account}", &escape(self.account.trim()))
+        include_str!("unattend.xml").replace("{oldpc}", old).replace("{account}", &escape(self.account.trim()))
     }
 
     /// Apps the chosen rules remove. In an image they are left out altogether.

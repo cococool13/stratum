@@ -79,6 +79,15 @@ fn main() {
     }
 }
 
+fn trace(msg: &str) {
+    if let Ok(path) = std::env::var("STRATUM_TRACE") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+}
+
 fn run() -> Result<(), String> {
     let events = EventLoopBuilder::<Tell>::with_user_event().build();
     let mut window = WindowBuilder::new()
@@ -98,13 +107,23 @@ fn run() -> Result<(), String> {
     let to_page = events.create_proxy();
     let jobs = worker::start(move |news: News| {
         let tell = match news {
-            News::Bye => Tell::Done,
+            News::Bye => {
+                trace("tell: Bye");
+                Tell::Done
+            }
             news => match serde_json::to_string(&news) {
-                Ok(json) => Tell::Page(json),
-                Err(_) => return,
+                Ok(json) => {
+                    trace(&format!("tell: Page len={}", json.len()));
+                    Tell::Page(json)
+                }
+                Err(e) => {
+                    trace(&format!("tell: serialize err={e}"));
+                    return;
+                }
             },
         };
-        let _ = to_page.send_event(tell);
+        let r = to_page.send_event(tell);
+        trace(&format!("tell: send_event={}", r.is_ok()));
     });
     let to_window = events.create_proxy();
     let to_worker = jobs.clone();
@@ -117,6 +136,7 @@ fn run() -> Result<(), String> {
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |request| {
             let text = request.body();
+            trace(&format!("ipc: {text}"));
             if let Ok(job) = serde_json::from_str::<Job>(text) {
                 let _ = to_worker.send(job);
             } else {
@@ -134,13 +154,21 @@ fn run() -> Result<(), String> {
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(Tell::Page(json)) => drop(page.evaluate_script(&format!("stratum({json})"))),
+            Event::UserEvent(Tell::Page(json)) => {
+                trace(&format!("ev: Page len={}", json.len()));
+                drop(page.evaluate_script(&format!("stratum({json})")));
+            }
             Event::UserEvent(Tell::Colors(back, text)) => {
+                trace("ev: Colors");
                 paint(&window, back, text);
                 window.set_visible(true);
             }
-            Event::UserEvent(Tell::Done) => *flow = ControlFlow::Exit,
+            Event::UserEvent(Tell::Done) => {
+                trace("ev: Done");
+                *flow = ControlFlow::Exit;
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                trace("ev: CloseRequested");
                 // The worker finishes what it is writing before the window goes away.
                 if let Some(jobs) = jobs.take() {
                     let _ = jobs.send(Job::Close);

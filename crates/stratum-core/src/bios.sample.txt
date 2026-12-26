@@ -1,0 +1,70 @@
+// Script File Name : nvram.txt
+// Created on 12/24/26 at 10:00:00
+// AMISCE Utility. Ver 5.05.01.0002
+
+HIICrc32= 1D2C3B4A
+
+Setup Question	= Above 4G Decoding
+Help String	= Globally Enables or Disables 64bit capable Devices to be Decoded in Above 4G Address Space.
+Token	=5F	// Do NOT change this line
+Offset	=1A
+Width	=01
+BIOS Default	=[01]Enabled
+Options	=*[00]Disabled	// Move "*" to the desired Option
+         [01]Enabled
+
+Setup Question	= Re-Size BAR Support
+Help String	= If system has Resizable BAR capable PCIe Devices, this option Enables or Disables Resizable BAR Support.
+Token	=60	// Do NOT change this line
+Offset	=1B
+Width	=01
+BIOS Default	=[01]Enabled
+Options	=*[00]Disabled	// Move "*" to the desired Option
+         [01]Enabled
+
+Setup Question	= XHCI Hand-off
+Help String	= This is a workaround for OSes without XHCI hand-off support.
+Token	=71	// Do NOT change this line
+Offset	=22
+Width	=01
+BIOS Default	=[01]Enabled
+Options	=[00]Disabled	// Move "*" to the desired Option
+         *[01]Enabled
+
+Setup Question	= Native ASPM
+Help String	= Enabled - OS controlled ASPM. Disabled - BIOS controlled ASPM.
+Token	=88	// Do NOT change this line
+Offset	=4C
+Width	=01
+BIOS Default	=[00]Auto
+Options	=*[00]Auto	// Move "*" to the desired Option
+         [01]Enabled
+         [02]Disabled
+
+Setup Question	= Global C-state Control
+Help String	= Controls IO based C-state generation and DF C-states.
+Token	=012A	// Do NOT change this line
+Offset	=9F
+Width	=01
+BIOS Default	=[03]Auto
+Options	=[00]Disabled	// Move "*" to the desired Option
+         [01]Enabled
+         *[03]Auto
+
+Setup Question	= Power Down Enable
+Help String	= Enable or disable DDR power down mode.
+Token	=0140	// Do NOT change this line
+Offset	=B0
+Width	=01
+BIOS Default	=[FF]Auto
+Options	=[00]Disabled	// Move "*" to the desired Option
+         [01]Enabled
+         *[FF]Auto
+
+Setup Question	= CPU Fan Full Speed Temperature
+Help String	= The fan runs at full speed from this temperature on.
+Token	=0201	// Do NOT change this line
+Offset	=C4
+Width	=01
+BIOS Default	=<85>
+Value	=<85>

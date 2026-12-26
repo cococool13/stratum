@@ -1,0 +1,163 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: -D warnings
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts parse in the PowerShell that Windows ships
+        shell: powershell
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 crates, site/public | ForEach-Object {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            $errors | ForEach-Object { Write-Host $_; $bad++ }
+          }
+          exit $bad
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build the interface that goes inside the app
+        working-directory: site
+        run: npm ci && npm run build:app
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: Performance regression check
+        env:
+          STRATUM_BENCH_CHECK: "1"
+        run: cargo bench -p stratum-core --bench perf
+      - name: Apply and undo every rule on this machine
+        run: |
+          # One rule needs Stratum's own copy, which it can't make from here: a test has no stratum.exe next to it.
+          Copy-Item target/release/stratum.exe (New-Item -ItemType Directory -Force "$env:ProgramFiles/Stratum")
+          cargo test --workspace -- --ignored --nocapture
+      - name: The real commands, on real Windows
+        if: ${{ !cancelled() }}
+        run: |
+          Remove-Item "$env:ProgramFiles/Stratum/stratum.exe" -ErrorAction SilentlyContinue
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $s = './target/release/stratum.exe'
+          & $s plan
+          & $s apply file-extensions
+          & $s status
+          & $s undo
+          & $s drivers --seconds 5
+          & $s pc
+          & $s bench
+          Set-Content choices.txt 'file-extensions'
+          & $s apply --file choices.txt
+          & $s apply keep-after-updates
+          & $s apply --changed-back
+          & $s undo
+      - name: Open the app and take its picture
+        if: ${{ !cancelled() }}
+        run: |
+          $app = Start-Process ./target/release/stratum-gui.exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            while (-not $app.HasExited -and (Get-Date) -lt $deadline) {
+              $app.Refresh()
+              # Wait for the real visible Stratum window, not tao's hidden message-target HWND.
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -eq 'Stratum') { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if ($app.HasExited) { throw "The app closed early with code $($app.ExitCode)" }
+            if ($app.MainWindowTitle -ne 'Stratum') { throw 'The app never showed a window' }
+            # Allow WebView2 and initial look()/stutter render to settle cleanly before capture.
+            Start-Sleep -Seconds 8
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+            $picture.Save("$PWD/app.png")
+            $app.Refresh()
+            if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+            if (-not $app.CloseMainWindow()) { throw 'Could not ask the app window to close' }
+            if (-not $app.WaitForExit(30000)) { throw 'The app did not close' }
+          } finally {
+            if (-not $app.HasExited) { $app.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-picture
+          path: app.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stratum-windows-x64
+          path: |
+            target/release/stratum.exe
+            target/release/stratum-gui.exe
+  # Slow, so it only runs on pull requests labelled `image`.
+  image:
+    if: contains(github.event.pull_request.labels.*.name, 'image')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p stratum-cli
+      - name: Get Microsoft's evaluation ISO
+        run: curl.exe -fsSL -o C:\win.iso "https://go.microsoft.com/fwlink/?linkid=2289031&clcid=0x409&culture=en-us&country=us"
+      - name: Build an installer
+        run: |
+          Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, Free
+          ./target/release/stratum.exe image --iso C:\win.iso --out C:\mine.iso --lean --old-pc
+          if ($LASTEXITCODE) { exit 1 }
+          $drive = (Mount-DiskImage C:\mine.iso -PassThru | Get-Volume).DriveLetter
+          if (-not (Test-Path "${drive}:\autounattend.xml")) { throw 'No answer file' }
+          Get-WindowsImage -ImagePath "${drive}:\sources\install.wim"
+          Dismount-DiskImage C:\mine.iso | Out-Null
+          Remove-Item C:\mine.iso
+      - name: Make a second Windows, start it over, and delete it
+        if: ${{ !cancelled() }}
+        run: |
+          foreach ($do in @('make', '--iso', 'C:\win.iso'), @('reset'), @('remove')) {
+            ./target/release/stratum.exe second @do
+            if ($LASTEXITCODE) { exit 1 }
+            bcdedit /enum osloader
+          }
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm run contrast

@@ -1,853 +1,551 @@
-mod braille;
-mod reference;
-mod render;
-mod style;
-mod watch;
+//! `stratum`, the command line. Reading is open to anyone. Changing Windows needs an administrator.
 
-use std::fs;
-use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
-use std::time::Instant;
+mod args;
+mod ink;
+mod tools;
 
-use clap::{Parser, Subcommand, ValueEnum};
-use stratum_theme::{ThemeConfig, ThemeId};
-use stratum_types::*;
+use std::collections::BTreeSet;
+use std::io::{self, BufWriter, Write};
+use std::process::ExitCode;
+use std::time::Duration;
 
-use crate::style::Ink;
+use args::{Args, Command, Parsed};
+use ink::Ink;
+use serde_json::json;
+use stratum_core::catalog::{self, Goal, Risk, Takes, Verdict};
+use stratum_core::engine::Outcome;
+use stratum_core::host::ReadCache;
+use stratum_core::trial::{self, Answer};
+use stratum_core::{
+    Change, Engine, Host, Item, Pc, Plan, REAL, State, bench, checks, drivers, is_admin, ledger, local_host, plan,
+    plan_one, plan_some, presentmon,
+};
 
-type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
-
-#[derive(Parser)]
-#[command(
-    name = "stratum",
-    version,
-    about = "Stratum: profile-guided Windows 11 OS compiler and closed-loop performance engine",
-    after_help = "Output: guided and coloured on a terminal, JSON when piped. --json and --pretty force either."
-)]
-struct Cli {
-    /// Print machine-readable JSON (already the default when stdout is not a terminal).
-    #[arg(long, global = true, conflicts_with = "pretty")]
-    json: bool,
-    /// Print the guided output even when stdout is piped.
-    #[arg(long, global = true)]
-    pretty: bool,
-    /// Skin for this run: oxide-haze, moon-haze or shrine-gate. Overrides the saved theme.
-    #[arg(long, global = true, value_name = "NAME")]
-    theme: Option<String>,
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum CliPath {
-    New,
-    Og,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum CliEdition {
-    Pro,
-    Home,
-    Ltsc2024,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum CliIsoProfile {
-    ServicingSafe,
-    OgDeepStrip,
-}
-
-#[derive(Subcommand)]
-enum Commands {
-    /// Fingerprint hardware topology (CPU/X3D/P+E, GPU/MSI/ReBAR, USB xHCI, UEFI, Anti-Cheats).
-    Fingerprint {
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Inspect the complete 4-tier REA-verified rule catalog.
-    Catalog {
-        #[arg(long, default_value_t = 4)]
-        max_tier: u8,
-    },
-    /// Display debunked folklore & placebo tweaks Stratum rejects.
-    Myths,
-    /// Solve a hardware- and anti-cheat-safe optimization plan (New PGOS or OG Classic).
-    Plan {
-        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
-        #[arg(long)]
-        fingerprint: Option<PathBuf>,
-        #[arg(long)]
-        probe: Option<PathBuf>,
-        #[arg(long, value_enum, default_value_t = CliPath::New)]
-        path: CliPath,
-        #[arg(long, default_value_t = 1)]
-        max_tier: u8,
-        #[arg(long)]
-        rules: Vec<String>,
-        #[arg(long)]
-        ack_tier3: bool,
-        #[arg(long)]
-        confirm_tier4: Option<String>,
-        #[arg(long)]
-        allow_cbs_breaking: bool,
-        #[arg(long)]
-        allow_anti_cheat_conflicts: bool,
-        /// Also write the plan JSON here, ready for `apply --plan`.
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Execute a resolved plan (or dry-run) with atomic double-entry ledger capture.
-    Apply {
-        #[arg(long)]
-        plan: PathBuf,
-        #[arg(long, default_value = "stratum-ledger.json")]
-        ledger: PathBuf,
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip the confirmation a live run asks for on a terminal.
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Roll back applied transactions in strict reverse ledger order.
-    Revert {
-        #[arg(long, default_value = "stratum-ledger.json")]
-        ledger: PathBuf,
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip the confirmation a live run asks for on a terminal.
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Emit WPR `.wprp` trace profile, run a live Windows ETW capture, or evaluate a hillclimb A/B verdict.
-    Probe {
-        #[arg(long)]
-        emit_wprp: Option<PathBuf>,
-        #[arg(long)]
-        live: bool,
-        #[arg(long, default_value_t = 15)]
-        duration: u32,
-        #[arg(long, default_value = "stratum-probe-out")]
-        work_dir: PathBuf,
-        #[arg(long)]
-        out: Option<PathBuf>,
-        #[arg(long)]
-        baseline: Option<PathBuf>,
-        #[arg(long)]
-        candidate: Option<PathBuf>,
-        #[arg(long)]
-        rule_id: Option<String>,
-    },
-    /// Run native bare-metal latency micro-benchmarks (QPC timer jitter, scheduler wakeup, DRAM latency).
-    Bench {
-        #[arg(long)]
-        quick: bool,
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Run 3-layer UEFI/BIOS audit or generate an AMI SCEWIN patch plan with backup hash.
-    Uefi {
-        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
-        #[arg(long)]
-        fingerprint: Option<PathBuf>,
-        #[arg(long)]
-        nvram_in: Option<PathBuf>,
-        #[arg(long)]
-        question: Option<String>,
-        #[arg(long)]
-        option: Option<String>,
-    },
-    /// Emit stripped GPU driver plan and shader cache cleanup paths.
-    Gpu {
-        #[arg(long, default_value = "nvidia")]
-        vendor: String,
-    },
-    /// Compile a deterministic Official-ISO build plan, autounattend.xml, and runnable compiler script.
-    Iso {
-        #[arg(long, value_enum, default_value_t = CliEdition::Ltsc2024)]
-        edition: CliEdition,
-        #[arg(long, value_enum, default_value_t = CliIsoProfile::ServicingSafe)]
-        profile: CliIsoProfile,
-        #[arg(long, default_value = "Player")]
-        account: String,
-        #[arg(long)]
-        allow_cbs_breaking: bool,
-        #[arg(long)]
-        emit_unattend: Option<PathBuf>,
-        /// Also write an executable PowerShell ISO compiler script (Compile-StratumISO.ps1).
-        #[arg(long)]
-        emit_script: Option<PathBuf>,
-    },
-    /// Generate bare-metal Native Boot VHDX A/B lab commands (zero hypervisor, 2s rollback).
-    Vhdx {
-        #[arg(long, default_value = r"D:\StratumLab\Stock-Parent.vhdx")]
-        parent: String,
-        #[arg(long, default_value = r"D:\StratumLab\Stratum-Child.vhdx")]
-        child: String,
-        #[arg(long, default_value_t = 80)]
-        size_gb: u32,
-        #[arg(long, value_enum, default_value_t = CliEdition::Pro)]
-        edition: CliEdition,
-    },
-    /// Compute or apply opt-in <5MB Session Isolation CPU Sets (zero-resident by default).
-    Session {
-        /// Optional fingerprint JSON; if omitted, fingerprints this machine live.
-        #[arg(long)]
-        fingerprint: Option<PathBuf>,
-        /// Pin this running Windows PID to computed game CPU Sets (P-cores / V-Cache CCD0).
-        #[arg(long)]
-        pin_game_pid: Option<u32>,
-        /// Quarantine this running Windows PID to background CPU Sets (E-cores / CCD1).
-        #[arg(long)]
-        quarantine_pid: Option<u32>,
-        /// Clear any Stratum CPU Set pin on this running Windows PID.
-        #[arg(long)]
-        clear_pid: Option<u32>,
-    },
-    /// Emit zero-resident post-Windows-Update drift reconciliation Scheduled Task XML.
-    DriftTask {
-        #[arg(long, default_value = r"C:\Program Files\Stratum\stratum.exe")]
-        exe_path: String,
-        #[arg(long)]
-        auto_reconcile: bool,
-    },
-    /// Full-screen live monitor: topology, DPC/ISR and latency, catalog, ledger. Read-only.
-    Watch {
-        /// Print one rendered frame and exit (for CI and smoke tests).
-        #[arg(long)]
-        render_once: bool,
-        /// Frame width for --render-once.
-        #[arg(long, default_value_t = 120)]
-        width: u16,
-        /// Frame height for --render-once.
-        #[arg(long, default_value_t = 40)]
-        height: u16,
-        /// Fingerprint JSON to show instead of a live probe.
-        #[arg(long)]
-        fingerprint: Option<PathBuf>,
-        /// Probe report JSON (from `probe --live --out`) for the DPC/ISR panel.
-        #[arg(long)]
-        probe: Option<PathBuf>,
-        #[arg(long, default_value = "stratum-ledger.json")]
-        ledger: PathBuf,
-    },
-    /// Show or set the skin shared by the CLI, the watch TUI and stratum-gui.
-    Theme {
-        #[command(subcommand)]
-        action: Option<ThemeAction>,
-    },
-}
-
-#[derive(Subcommand)]
-enum ThemeAction {
-    /// Print the active palette, effects and contrast audit.
-    Show,
-    /// Save a theme to stratum-theme.toml.
-    Set {
-        /// oxide-haze, moon-haze or shrine-gate
-        name: String,
-    },
-}
-
-/// How this run talks: guided on a terminal, JSON for pipes and scripts.
-struct Out {
-    pretty: bool,
-    tty: bool,
-    theme: Option<String>,
-}
-
-impl Out {
-    fn ink(&self) -> AnyResult<Ink> {
-        let width = if self.tty {
-            ratatui::crossterm::terminal::size().map_or(100, |(w, _)| usize::from(w))
-        } else {
-            100
-        };
-        Ok(Ink {
-            p: stratum_theme::resolve(self.theme.as_deref())?,
-            color: std::env::var_os("NO_COLOR").is_none(),
-            width: width.clamp(60, 132) - 2,
-        })
-    }
-
-    /// Redraws one progress line in place on a terminal; prints only the final state otherwise.
-    fn progress(&self, ink: &Ink, done: usize, total: usize, label: &str) {
-        let content = format!(
-            "{}  {done}/{total}  {}",
-            style::progress(ink, done, total, 28),
-            ink.secondary(label)
-        );
-        let line = ink.line(&content);
-        let last = done >= total;
-        if self.tty {
-            print!("\r{}", line.trim_end_matches('\n'));
-            if last {
-                println!();
-            }
-            let _ = std::io::stdout().flush();
-        } else if last {
-            print!("{line}");
+fn main() -> ExitCode {
+    let ink = Ink::detect();
+    let args = match args::parse_env() {
+        Ok(Parsed::Run(a)) => a,
+        Ok(Parsed::Print(text)) => {
+            println!("{text}");
+            return ExitCode::SUCCESS;
         }
-    }
-
-    /// Asks once before a live run on a terminal. Anything but `y` cancels.
-    fn confirm(&self, ink: &Ink, question: &str) -> bool {
-        print!(
-            "{}",
-            ink.line(&format!("{question} {}", ink.muted("[y/N]")))
-                .trim_end_matches('\n')
-        );
-        print!(" ");
-        let _ = std::io::stdout().flush();
-        let mut answer = String::new();
-        let ok = std::io::stdin().read_line(&mut answer).is_ok()
-            && matches!(answer.trim(), "y" | "Y" | "yes");
-        if !ok {
-            print!("{}", ink.line("Cancelled. Nothing was changed."));
+        Err(why) => {
+            eprintln!("{} {why}", ink.bad("Error:"));
+            return ExitCode::from(2);
         }
-        ok
-    }
-}
-
-fn main() -> AnyResult<()> {
-    let cli = Cli::parse();
-    let tty = std::io::stdout().is_terminal();
-    let out = Out {
-        pretty: !cli.json && (cli.pretty || tty),
-        tty,
-        theme: cli.theme,
     };
-    match cli.command {
-        Commands::Fingerprint { out: path } => {
-            let fp = stratum_probe::collect_live_fingerprint()?;
-            let json = serde_json::to_string_pretty(&fp)?;
-            if let Some(p) = &path {
-                fs::write(p, &json)?;
-            }
-            if out.pretty {
-                print!("{}", render::fingerprint(&out.ink()?, &fp, path.as_deref()));
-            } else {
-                println!("{json}");
-            }
+    match run(args, &ink) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(why) => {
+            eprintln!("{} {why}", ink.bad("Error:"));
+            ExitCode::FAILURE
         }
-        Commands::Catalog { max_tier } => {
-            let tier = tier_from_u8(max_tier);
-            let rules = stratum_catalog::rules_up_to_tier(tier);
-            if out.pretty {
-                let total = stratum_catalog::all_rules().len();
-                print!("{}", render::catalog(&out.ink()?, &rules, total, tier));
-            } else {
-                println!("{}", serde_json::to_string_pretty(&rules)?);
-            }
-        }
-        Commands::Myths => {
-            let myths = stratum_catalog::all_myths();
-            if out.pretty {
-                print!("{}", render::myths(&out.ink()?, &myths));
-            } else {
-                println!("{}", serde_json::to_string_pretty(&myths)?);
-            }
-        }
-        Commands::Plan {
-            fingerprint,
-            probe,
-            path,
-            max_tier,
-            rules,
-            ack_tier3,
-            confirm_tier4,
-            allow_cbs_breaking,
-            allow_anti_cheat_conflicts,
-            out: plan_out,
-        } => {
-            let fp = load_or_live_fingerprint(fingerprint)?;
-            let probe_report: Option<ProbeReport> = match probe {
-                Some(p) => Some(serde_json::from_str(&fs::read_to_string(p)?)?),
-                None => None,
+    }
+}
+
+type Answered = Result<bool, String>;
+
+fn run(args: Args, ink: &Ink) -> Answered {
+    let json = args.json;
+    match args.command.unwrap_or(Command::Plan) {
+        Command::Plan => show_plan(ink, json),
+        Command::Apply { rules, file, changed_back } => {
+            let rules = match file {
+                Some(file) => lines(&file)?,
+                None => rules,
             };
-            let max_tier = tier_from_u8(max_tier);
-            let req = PlanRequest {
-                path: match path {
-                    CliPath::New => OptimizationPath::NewPgos,
-                    CliPath::Og => OptimizationPath::OgClassic,
-                },
-                max_tier,
-                selected_rule_ids: rules,
-                acknowledged_tier3_security: ack_tier3,
-                acknowledged_tier4_typed_confirm: confirm_tier4,
-                allow_cbs_breaking,
-                allow_anti_cheat_conflicts,
-            };
-            let catalog = stratum_catalog::all_rules();
-            let plan = stratum_solver::solve_plan(&fp, probe_report.as_ref(), &req, &catalog);
-            let json = serde_json::to_string_pretty(&plan)?;
-            if let Some(p) = &plan_out {
-                fs::write(p, &json)?;
-            }
-            if out.pretty {
-                let view = render::PlanView {
-                    plan: &plan,
-                    catalog: &catalog,
-                    fp: &fp,
-                    probe: probe_report.as_ref(),
-                    max_tier,
-                    saved: plan_out.as_deref(),
-                };
-                print!("{}", render::plan(&out.ink()?, &view));
-            } else {
-                println!("{json}");
-            }
+            apply(ink, &rules, changed_back, json)
         }
-        Commands::Apply {
-            plan,
-            ledger,
-            dry_run,
-            yes,
-        } => {
-            let resolved: ResolvedPlan = serde_json::from_str(&fs::read_to_string(plan)?)?;
-            let catalog = stratum_catalog::all_rules();
-            if out.pretty {
-                let ink = out.ink()?;
-                let total = resolved.ordered_rule_ids.len();
-                print!(
-                    "{}",
-                    render::apply_header(&ink, dry_run, &resolved.fingerprint_hostname, total)
-                );
-                if !dry_run
-                    && out.tty
-                    && !yes
-                    && !out.confirm(&ink, &format!("Apply {total} rules to this machine?"))
-                {
-                    return Ok(());
-                }
-                // One rule per call, so the bar tracks real work. The ledger is written per
-                // action either way, so the result matches a single call.
-                let mut report = stratum_executor::ApplyReport {
-                    dry_run,
-                    rules_processed: total,
-                    actions_recorded: 0,
-                    notes: Vec::new(),
-                };
-                out.progress(&ink, 0, total.max(1), "starting");
-                for (i, rule_id) in resolved.ordered_rule_ids.iter().enumerate() {
-                    let step = ResolvedPlan {
-                        ordered_rule_ids: vec![rule_id.clone()],
-                        ..resolved.clone()
-                    };
-                    let part = stratum_executor::execute_plan(&step, &catalog, &ledger, dry_run)?;
-                    report.actions_recorded += part.actions_recorded;
-                    report.notes.extend(part.notes);
-                    out.progress(&ink, i + 1, total, rule_id);
-                }
-                if total == 0 {
-                    out.progress(&ink, 1, 1, "no rules in this plan");
-                }
-                print!("{}", render::apply_done(&ink, &report, &ledger));
-            } else {
-                let report = stratum_executor::execute_plan(&resolved, &catalog, &ledger, dry_run)?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            }
-        }
-        Commands::Revert {
-            ledger,
-            dry_run,
-            yes,
-        } => {
-            if out.pretty {
-                let ink = out.ink()?;
-                if !dry_run
-                    && out.tty
-                    && !yes
-                    && !out.confirm(&ink, "Roll back every active ledger entry on this machine?")
-                {
-                    return Ok(());
-                }
-                let report = stratum_executor::revert_all(&ledger, dry_run)?;
-                print!("{}", render::revert(&ink, &report, &ledger));
-            } else {
-                let report = stratum_executor::revert_all(&ledger, dry_run)?;
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            }
-        }
-        Commands::Probe {
-            emit_wprp,
-            live,
-            duration,
-            work_dir,
-            out: path,
-            baseline,
-            candidate,
-            rule_id,
-        } => {
-            if live {
-                let report = stratum_probe::run_live_etw_probe(duration, &work_dir)?;
-                let json = serde_json::to_string_pretty(&report)?;
-                if let Some(p) = &path {
-                    fs::write(p, &json)?;
-                }
-                if out.pretty {
-                    print!(
-                        "{}",
-                        render::probe_report(&out.ink()?, &report, path.as_deref())
-                    );
-                } else {
-                    println!("{json}");
-                }
-            } else if let Some(p) = emit_wprp {
-                fs::write(&p, stratum_probe::generate_wpr_profile_xml())?;
-                println!("Wrote WPR profile to {}", p.display());
-            } else if let (Some(b), Some(c)) = (baseline, candidate) {
-                let base: ProbeReport = serde_json::from_str(&fs::read_to_string(b)?)?;
-                let cand: ProbeReport = serde_json::from_str(&fs::read_to_string(c)?)?;
-                let verdict = stratum_probe::evaluate_hillclimb(
-                    rule_id.as_deref().unwrap_or("candidate.rule"),
-                    &base,
-                    &cand,
-                );
-                if out.pretty {
-                    print!("{}", render::hillclimb(&out.ink()?, &verdict));
-                } else {
-                    println!("{}", serde_json::to_string_pretty(&verdict)?);
-                }
-            } else {
-                println!("{}", stratum_probe::generate_wpr_profile_xml());
-            }
-        }
-        Commands::Bench { quick, out: path } => {
-            let report = if out.pretty {
-                let ink = out.ink()?;
-                print!("{}", render::bench_header(&ink, quick));
-                let started = Instant::now();
-                let report = run_benchmark_with_progress(&out, &ink, quick);
-                let json = serde_json::to_string_pretty(&report)?;
-                if let Some(p) = &path {
-                    fs::write(p, &json)?;
-                }
-                print!(
-                    "{}",
-                    render::bench(
-                        &ink,
-                        &report,
-                        started.elapsed().as_secs_f64(),
-                        path.as_deref()
-                    )
-                );
-                return Ok(());
-            } else {
-                stratum_probe::run_full_benchmark(quick)
-            };
-            let json = serde_json::to_string_pretty(&report)?;
-            if let Some(p) = path {
-                fs::write(p, &json)?;
-            }
-            println!("{json}");
-        }
-        Commands::Uefi {
-            fingerprint,
-            nvram_in,
-            question,
-            option,
-        } => {
-            let fp = load_or_live_fingerprint(fingerprint)?;
-            if let (Some(nvram_path), Some(q), Some(opt)) = (nvram_in, question, option) {
-                stratum_uefi::verify_scewin_preflight(&fp, false)?;
-                let raw = fs::read_to_string(nvram_path)?;
-                let patch = stratum_uefi::build_scewin_patch_plan(&raw, &[(&q, &opt)])?;
-                if out.pretty {
-                    print!("{}", render::uefi_patch(&out.ink()?, &fp, &patch));
-                } else {
-                    println!("{}", serde_json::to_string_pretty(&patch)?);
-                }
-            } else {
-                let items = stratum_uefi::audit_uefi_readonly(&fp);
-                if out.pretty {
-                    print!("{}", render::uefi_audit(&out.ink()?, &fp, &items));
-                } else {
-                    println!("{}", serde_json::to_string_pretty(&items)?);
-                }
-            }
-        }
-        Commands::Gpu { vendor } => {
-            let v = match vendor.to_ascii_lowercase().as_str() {
-                "nvidia" => GpuVendor::Nvidia,
-                "amd" => GpuVendor::Amd,
-                "intel" => GpuVendor::Intel,
-                _ => GpuVendor::Unknown,
-            };
-            let driver_plan = stratum_gpu::build_stripped_driver_plan(v, false, true);
-            let shader_caches = stratum_gpu::shader_cache_cleanup_paths(v);
-            if out.pretty {
-                print!("{}", render::gpu(&out.ink()?, &driver_plan, &shader_caches));
-            } else {
-                let json = serde_json::json!({
-                    "driver_plan": driver_plan,
-                    "shader_caches": shader_caches,
-                });
-                println!("{}", serde_json::to_string_pretty(&json)?);
-            }
-        }
-        Commands::Iso {
-            edition,
-            profile,
-            account,
-            allow_cbs_breaking,
-            emit_unattend,
-            emit_script,
-        } => {
-            let recipe = IsoRecipe {
-                schema_version: 1,
-                name: "stratum-custom-win11".into(),
-                edition: match edition {
-                    CliEdition::Pro => WindowsEdition::Win11Pro,
-                    CliEdition::Home => WindowsEdition::Win11Home,
-                    CliEdition::Ltsc2024 => WindowsEdition::Win11IoTEnterpriseLtsc2024,
-                },
-                profile: match profile {
-                    CliIsoProfile::ServicingSafe => IsoProfile::StandardServicingSafe,
-                    CliIsoProfile::OgDeepStrip => IsoProfile::OgDeepStrip,
-                },
-                source_iso_sha256: None,
-                bypass_tpm_ram_requirements: false,
-                offline_local_account_name: account,
-                remove_ai_copilot_recall: true,
-                remove_consumer_appx: true,
-                remove_edge_and_webview2: matches!(profile, CliIsoProfile::OgDeepStrip),
-                disable_defender_offline: false,
-                inject_driver_paths: vec![],
-                post_oobe_rule_ids: vec![],
-                enable_post_update_drift_task: true,
-            };
-            let compiled = stratum_iso::compile_iso_plan(&recipe, allow_cbs_breaking)?;
-            if let Some(p) = &emit_unattend {
-                fs::write(p, &compiled.autounattend_xml)?;
-            }
-            if let Some(p) = &emit_script {
-                fs::write(p, &compiled.compiler_script_ps1)?;
-            }
-            if out.pretty {
-                print!(
-                    "{}",
-                    render::iso(&out.ink()?, &compiled, emit_unattend.as_deref())
-                );
-            } else {
-                println!("{}", serde_json::to_string_pretty(&compiled)?);
-            }
-        }
-        Commands::Vhdx {
-            parent,
-            child,
-            size_gb,
-            edition,
-        } => {
-            let plan = VhdxLabPlan {
-                parent_vhdx_path: parent,
-                child_diff_vhdx_path: child,
-                size_gb,
-                boot_entry_label: "Stratum Bare-Metal A/B Lab".into(),
-                anti_cheat_verified_gate: false,
-            };
-            let ed = match edition {
-                CliEdition::Pro => WindowsEdition::Win11Pro,
-                CliEdition::Home => WindowsEdition::Win11Home,
-                CliEdition::Ltsc2024 => WindowsEdition::Win11IoTEnterpriseLtsc2024,
-            };
-            let seq = stratum_iso::build_vhdx_ab_lab(&plan, ed)?;
-            if out.pretty {
-                print!("{}", render::vhdx(&out.ink()?, &seq));
-            } else {
-                println!("{}", serde_json::to_string_pretty(&seq)?);
-            }
-        }
-        Commands::Session {
-            fingerprint,
-            pin_game_pid,
-            quarantine_pid,
-            clear_pid,
-        } => {
-            let fp = load_or_live_fingerprint(fingerprint)?;
-            let plan = stratum_session::build_session_isolation_plan(&fp);
-            if let Some(pid) = pin_game_pid {
-                apply_session_pid(pid, &plan.game_cpu_set_ids)?;
-            }
-            if let Some(pid) = quarantine_pid {
-                apply_session_pid(pid, &plan.background_cpu_set_ids)?;
-            }
-            if let Some(pid) = clear_pid {
-                apply_session_pid(pid, &[])?;
-            }
-            if out.pretty {
-                print!("{}", render::session(&out.ink()?, &fp, &plan));
-            } else {
-                println!("{}", serde_json::to_string_pretty(&plan)?);
-            }
-        }
-        Commands::DriftTask {
-            exe_path,
-            auto_reconcile,
-        } => {
-            println!(
-                "{}",
-                stratum_ledger::generate_post_update_drift_task_xml(&exe_path, auto_reconcile)
-            );
-        }
-        Commands::Watch {
-            render_once,
-            width,
-            height,
-            fingerprint,
-            probe,
-            ledger,
-        } => {
-            if !render_once && !out.tty {
-                return Err("watch needs a terminal; add --render-once to print one frame".into());
-            }
-            let args = watch::WatchArgs {
-                render_once,
-                width,
-                height,
-                fingerprint,
-                probe,
-                ledger,
-            };
-            let palette = stratum_theme::resolve(out.theme.as_deref())?;
-            let ansi = out.pretty && std::env::var_os("NO_COLOR").is_none();
-            watch::run(&args, palette, ansi)?;
-        }
-        Commands::Theme { action } => match action.unwrap_or(ThemeAction::Show) {
-            ThemeAction::Show => {
-                let config = stratum_theme::load()?;
-                let path = stratum_theme::config_path();
-                if out.pretty {
-                    print!(
-                        "{}",
-                        render::theme_show(&out.ink()?, &config, path.as_deref())
-                    );
-                } else {
-                    let palette = stratum_theme::resolve(out.theme.as_deref())?;
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&theme_json(&palette, &config, path))?
-                    );
-                }
-            }
-            ThemeAction::Set { name } => {
-                let id: ThemeId = name.parse()?;
-                let path = stratum_theme::set_theme(id)?;
-                if out.pretty {
-                    let ink = Ink {
-                        p: id.palette(),
-                        ..out.ink()?
-                    };
-                    print!("{}", ink.line(""));
-                    print!(
-                        "{}",
-                        ink.line(&format!(
-                            "{}  {}  saved to {}",
-                            ink.bold("STRATUM"),
-                            ink.hot(id.label()),
-                            ink.secondary(&path.display().to_string())
-                        ))
-                    );
-                    print!(
-                        "{}",
-                        ink.line("The CLI, the watch TUI and stratum-gui now share this skin.")
-                    );
-                    print!("{}", ink.line(""));
-                } else {
-                    let json = serde_json::json!({ "theme": id.slug(), "path": path });
-                    println!("{}", serde_json::to_string_pretty(&json)?);
-                }
-            }
-        },
+        Command::Undo { rules } => undo(ink, &rules, json),
+        Command::Status => status(ink, json),
+        Command::Rules { rule } => show_rules(ink, rule.as_deref(), json),
+        Command::Myths => show_myths(ink, json),
+        Command::Test { rule, game } => test(ink, &rule, game.as_deref(), json),
+        Command::Drivers { live: true, .. } => watch_drivers(ink),
+        Command::Drivers { seconds, .. } => show_drivers(ink, seconds, json),
+        Command::Pc => tools::pc(ink, json),
+        Command::Bench => tools::bench(ink, json),
+        Command::Gpu { what } => tools::gpu(ink, what, json),
+        Command::Bios { tool, what } => tools::bios(ink, tool.as_deref(), what, json),
+        Command::Focus => tools::focus(ink),
+        Command::Image { out, old_pc, image } => tools::image(ink, image, Some(out), old_pc),
+        Command::Second { what } => tools::second(ink, what),
+    }
+}
+
+/// Rule names from a file, one per line. A line can be empty.
+fn lines(file: &std::path::Path) -> Result<Vec<String>, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let names: Vec<String> = text.split_whitespace().map(Into::into).collect();
+    if names.is_empty() { Err(format!("{} names no rules", file.display())) } else { Ok(names) }
+}
+
+fn print_json(value: &impl serde::Serialize) -> Answered {
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    serde_json::to_writer_pretty(&mut out, value).map_err(|e| e.to_string())?;
+    out.write_all(b"\n").map_err(|e| e.to_string())?;
+    out.flush().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+fn look() -> Result<(Pc, Box<dyn Host>, Plan), String> {
+    let pc = Pc::read()?;
+    let host = local_host();
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let plan = plan(&pc, host.as_ref(), &led);
+    if !REAL {
+        eprintln!("This isn't Windows, so here is an example PC.\n");
+    }
+    Ok((pc, host, plan))
+}
+
+fn need_windows_fast() -> Result<(), String> {
+    if !REAL {
+        return Err("Changing settings needs Windows".into());
+    }
+    if !is_admin() {
+        return Err("Changing Windows needs administrator rights. Right-click Terminal, choose Run as administrator, and run this again".into());
     }
     Ok(())
 }
 
-/// The three stages of `run_full_benchmark`, with a progress line between them.
-/// Sample sizes mirror `stratum_probe::run_full_benchmark`.
-fn run_benchmark_with_progress(
-    out: &Out,
-    ink: &Ink,
-    quick: bool,
-) -> stratum_probe::BenchmarkReport {
-    let (timer_n, sched_n, mem_mb, mem_hops) = if quick {
-        (40, 200, 16, 200_000)
+fn need_windows(pc: &Pc) -> Result<(), String> {
+    if !REAL {
+        return Err("Changing settings needs Windows".into());
+    }
+    if !pc.admin {
+        return Err("Changing Windows needs administrator rights. Right-click Terminal, choose Run as administrator, and run this again".into());
+    }
+    Ok(())
+}
+
+fn count(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
+fn show_plan(ink: &Ink, json: bool) -> Answered {
+    let (pc, _, plan) = look()?;
+    let advice = checks::checks(&pc);
+    if json {
+        return print_json(&json!({ "pc": pc, "rules": plan.items, "checks": advice }));
+    }
+    let gpu = pc.gpus.first().map_or("no graphics card found", |g| g.name.as_str());
+    println!("{}", ink.bold(&format!("{}, {gpu}", pc.cpu)));
+    println!("{}\n", ink.dim(&format!("{} build {}, {} GB memory", pc.windows, pc.build, pc.memory.gb)));
+    let todo: Vec<_> = plan.recommended().collect();
+    if todo.is_empty() {
+        println!("Every recommended setting is already in place.");
     } else {
-        (150, 2_000, 64, 2_000_000)
-    };
-    out.progress(ink, 0, 3, "timer precision");
-    let timer_jitter = stratum_probe::run_timer_jitter_bench(timer_n);
-    out.progress(ink, 1, 3, "scheduler wakeup");
-    let scheduler_wakeup = stratum_probe::run_scheduler_wakeup_bench(sched_n);
-    out.progress(ink, 2, 3, "DRAM pointer chase");
-    let memory_latency = stratum_probe::run_memory_latency_bench(mem_mb, mem_hops);
-    out.progress(ink, 3, 3, "done");
-    stratum_probe::BenchmarkReport {
-        schema_version: 1,
-        captured_at: chrono::Utc::now(),
-        os_arch: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-        timer_jitter,
-        scheduler_wakeup,
-        memory_latency,
+        println!("{} recommended:", ink.bold(&count(todo.len(), "change")));
+        for goal in Goal::ALL {
+            let here: Vec<_> = todo.iter().filter(|i| i.rule.goal == goal).collect();
+            if !here.is_empty() {
+                println!("\n  {}", ink.dim(goal.title()));
+            }
+            for i in here {
+                println!("  {} {}", ink.good("+"), i.rule.title);
+            }
+        }
     }
+    if !advice.is_empty() {
+        println!("\n{}", ink.bold("Only you can fix these:"));
+        for c in advice {
+            println!("\n  {} {}", ink.warn("!"), c.title);
+            println!("{}", ink.dim(&ink.wrap(&c.fix, 4)));
+        }
+    }
+    let more = plan.items.iter().filter(|i| i.ready() && !i.rule.recommended).count();
+    println!();
+    if !todo.is_empty() {
+        println!("  stratum apply         {}", ink.dim("make these changes"));
+    }
+    println!("  stratum rules         {}", ink.dim(&format!("see {more} more you can choose")));
+    Ok(true)
 }
 
-fn theme_json(
-    palette: &stratum_theme::ThemePalette,
-    config: &ThemeConfig,
-    path: Option<PathBuf>,
-) -> serde_json::Value {
-    let tokens: serde_json::Map<String, serde_json::Value> = palette
-        .tokens()
-        .into_iter()
-        .map(|(name, value)| (name.to_string(), value.to_hex().into()))
-        .collect();
-    let contrast: Vec<serde_json::Value> = palette
-        .contrast_checks()
-        .iter()
-        .map(|c| {
-            serde_json::json!({
-                "ink": c.ink,
-                "ground": c.ground,
-                "ratio": (c.ratio * 100.0).round() / 100.0,
-                "floor": c.floor,
-                "pass": c.passes(),
+fn apply(ink: &Ink, names: &[String], changed_back: bool, json: bool) -> Answered {
+    let mut selected_rules = Vec::with_capacity(names.len());
+    let mut seen_names = std::collections::HashSet::with_capacity(names.len());
+    for n in names {
+        match catalog::rule(n) {
+            Some(r) => {
+                if seen_names.insert(r.id) {
+                    selected_rules.push(r);
+                }
+            }
+            None => return Err(format!("There is no rule called {n}. Run `stratum rules` to see them all")),
+        }
+    }
+    need_windows_fast()?;
+    let mut host = local_host();
+    let led_path = ledger::default_path();
+    let led = ledger::load(&led_path).map_err(|e| e.to_string())?;
+
+    let items: Vec<Item> = if !selected_rules.is_empty() {
+        // Fast path: probe only what these rules actually need, and evaluate only them.
+        let pc = Pc::read_for_rules(&selected_rules)?;
+        plan_some(&selected_rules, &pc, host.as_ref(), &led).items
+    } else if changed_back {
+        let engine = Engine::new(host.as_mut(), led_path.clone());
+        let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
+        let drifted_rules: Vec<_> = catalog::rules().iter().filter(|r| drifted.contains(r.id)).collect();
+        if drifted_rules.is_empty() {
+            Vec::new()
+        } else {
+            let pc = Pc::read_for_rules(&drifted_rules)?;
+            plan_some(&drifted_rules, &pc, host.as_ref(), &led).items
+        }
+    } else {
+        let pc = Pc::read()?;
+        let mut cached = ReadCache::new(host.as_ref());
+        let full = plan(&pc, &cached, &led);
+        let engine = Engine::new(&mut cached, led_path.clone());
+        let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
+        full.items
+            .into_iter()
+            .filter(|i| {
+                (i.rule.recommended && i.ready() && i.instead.is_none()) || (i.ready() && drifted.contains(i.rule.id))
             })
-        })
-        .collect();
-    serde_json::json!({
-        "theme": palette.id.slug(),
-        "saved_theme": config.theme.slug(),
-        "path": path,
-        "overrides": config.overrides.iter().map(|(k, v)| (k.clone(), v.to_hex())).collect::<std::collections::BTreeMap<_, _>>(),
-        "palette": tokens,
-        "grain_alpha": palette.grain_alpha,
-        "scanline_triad_px": palette.scanline_triad_px,
-        "contrast": contrast,
-    })
+            .collect()
+    };
+
+    // Stream output live in exact input/catalog order while batching all Ready items in one WAL pass.
+    let mut ready_batch: Vec<(&str, &[Change])> = Vec::new();
+    for item in &items {
+        if let State::Ready { changes } = &item.state {
+            ready_batch.push((item.rule.id, changes.as_slice()));
+        }
+    }
+    let mut rows = Vec::with_capacity(items.len());
+    let (mut good, mut takes) = (true, None::<Takes>);
+    let mut cursor = 0usize;
+    let flush_non_ready = |cursor: &mut usize, rows: &mut Vec<serde_json::Value>| {
+        while *cursor < items.len() {
+            let r = items[*cursor].rule;
+            match &items[*cursor].state {
+                State::Ready { .. } => break,
+                State::Set => {
+                    let outcome = Outcome::Already;
+                    if !json {
+                        tell(ink, r.title, &outcome);
+                    }
+                    rows.push(json!({ "rule": r.id, "outcome": outcome }));
+                }
+                State::No { why } => {
+                    if !json {
+                        println!("{} {}  {}", ink.dim("-"), r.title, ink.dim(why));
+                    }
+                    rows.push(json!({ "rule": r.id, "result": "skipped", "why": why }));
+                }
+            }
+            *cursor += 1;
+        }
+    };
+    if !ready_batch.is_empty() {
+        let mut engine = Engine::new(host.as_mut(), led_path);
+        engine
+            .apply_batch(&ready_batch, |_id, outcome| {
+                flush_non_ready(&mut cursor, &mut rows);
+                if cursor < items.len() {
+                    let r = items[cursor].rule;
+                    cursor += 1;
+                    if !json {
+                        tell(ink, r.title, outcome);
+                    }
+                    good &= !matches!(outcome, Outcome::Failed { .. });
+                    if matches!(outcome, Outcome::Changed { .. }) {
+                        takes = takes.max(Some(r.takes));
+                    }
+                    rows.push(json!({ "rule": r.id, "outcome": outcome }));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    flush_non_ready(&mut cursor, &mut rows);
+
+    if json {
+        print_json(&json!({ "rules": rows, "takes": takes }))?;
+        return Ok(good);
+    }
+    match takes {
+        None => println!("Nothing needed changing."),
+        Some(t) => {
+            println!("\n{}. `stratum undo` puts everything back.", ink.bold(when(t)));
+        }
+    }
+    Ok(good)
 }
 
-#[cfg(windows)]
-fn apply_session_pid(pid: u32, cpu_set_ids: &[u32]) -> AnyResult<()> {
-    stratum_session::apply_process_cpu_sets(pid, cpu_set_ids).map_err(Into::into)
-}
-
-#[cfg(not(windows))]
-fn apply_session_pid(_pid: u32, _cpu_set_ids: &[u32]) -> AnyResult<()> {
-    Err("Session CPU Set pinning requires Windows".into())
-}
-
-fn load_or_live_fingerprint(path: Option<PathBuf>) -> AnyResult<HardwareFingerprint> {
-    match path {
-        Some(p) => Ok(serde_json::from_str(&fs::read_to_string(p)?)?),
-        None => Ok(stratum_probe::collect_live_fingerprint()?),
+fn when(takes: Takes) -> &'static str {
+    match takes {
+        Takes::Restart => "Restart to finish",
+        Takes::SignIn => "Sign out and back in to finish",
+        Takes::Relaunch => "Reopen your games to finish",
+        Takes::Now => "Done",
     }
 }
 
-fn tier_from_u8(v: u8) -> RiskTier {
-    match v {
-        1 => RiskTier::Tier1ProvenSafe,
-        2 => RiskTier::Tier2FeatureTradeoff,
-        3 => RiskTier::Tier3SecurityAntiCheatTradeoff,
-        _ => RiskTier::Tier4ExtremeRed,
+fn tell(ink: &Ink, title: &str, outcome: &Outcome) {
+    match outcome {
+        Outcome::Changed { .. } => println!("{} {title}", ink.good("✓")),
+        Outcome::Already => println!("{} {title}  {}", ink.good("✓"), ink.dim("already set")),
+        Outcome::Failed { why } => println!("{} {title}\n{}", ink.bad("✗"), ink.wrap(why, 4)),
+    }
+}
+
+fn title(id: &str) -> &str {
+    catalog::rule(id).map_or(id, |r| r.title)
+}
+
+fn undo(ink: &Ink, names: &[String], json: bool) -> Answered {
+    // Fast path: undo needs neither Pc::read() nor plan().
+    need_windows_fast()?;
+    let mut host = local_host();
+    let mut engine = Engine::new(host.as_mut(), ledger::default_path());
+    let rows = if names.is_empty() {
+        engine.undo(None).map_err(|e| e.to_string())?
+    } else {
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        engine.undo_batch(&refs).map_err(|e| e.to_string())?
+    };
+    let good = rows.iter().all(|r| !matches!(r.outcome, Outcome::Failed { .. }));
+    if json {
+        print_json(&rows)?;
+        return Ok(good);
+    }
+    for r in &rows {
+        tell(ink, &format!("Put back: {}", title(&r.rule)), &r.outcome);
+    }
+    match rows.iter().filter_map(|r| catalog::rule(&r.rule)).map(|r| r.takes).max() {
+        _ if rows.is_empty() => println!("There is nothing to undo."),
+        Some(t) => println!("\n{}.", ink.bold(when(t))),
+        None => {}
+    }
+    Ok(good)
+}
+
+fn status(ink: &Ink, json: bool) -> Answered {
+    let mut host = local_host();
+    let engine = Engine::new(host.as_mut(), ledger::default_path());
+    let led = engine.ledger().map_err(|e| e.to_string())?;
+    let drift = engine.drift(&led);
+    let active: Vec<_> = led.active().map(|(_, e)| e).collect();
+    if json {
+        return print_json(&json!({ "active": active, "changed_back": drift }));
+    }
+    if active.is_empty() {
+        println!("Stratum hasn't changed anything on this PC.");
+        return Ok(true);
+    }
+    let mut last = "";
+    for e in &active {
+        if e.rule != last {
+            let day = e.at.local_date();
+            println!("\n{}  {}", ink.bold(title(&e.rule)), ink.dim(&format!("{}, {day}", e.rule)));
+            last = &e.rule;
+        }
+        println!("  {}", ink.dim(&e.slot.to_string()));
+        println!("    {} → {}", e.slot.describe(&e.before), e.slot.describe(&e.after));
+        if let Some(d) = drift.iter().find(|d| d.slot == e.slot) {
+            println!("    {}", ink.warn(&format!("now {}", d.slot.describe(&d.found))));
+        }
+    }
+    if !drift.is_empty() {
+        let s = count(drift.len(), "setting");
+        println!(
+            "\n{} changed since. `stratum apply` sets {} again.",
+            ink.warn(&s),
+            if drift.len() == 1 { "it" } else { "them" }
+        );
+    }
+    Ok(true)
+}
+
+fn show_rules(ink: &Ink, id: Option<&str>, json: bool) -> Answered {
+    let Some(id) = id else {
+        let (_, _, plan) = look()?;
+        if json {
+            return print_json(&plan.items);
+        }
+        for goal in Goal::ALL {
+            println!("\n{}  {}", ink.bold(goal.title()), ink.dim(goal.about()));
+            for i in plan.goal(goal) {
+                let (mark, note) = match &i.state {
+                    State::Set => (ink.good("✓"), String::new()),
+                    State::Ready { .. } if i.rule.recommended => (ink.good("+"), String::new()),
+                    State::Ready { .. } => (" ".into(), String::new()),
+                    State::No { why } => (ink.dim("-"), why.clone()),
+                };
+                println!("  {mark} {:<22} {}  {}", i.rule.id, i.rule.title, ink.dim(&note));
+            }
+        }
+        println!("\n{}", ink.dim("✓ already set   + recommended   - doesn't fit this PC"));
+        println!("{}", ink.dim("stratum rules <name> explains one"));
+        return Ok(true);
+    };
+    let rule = catalog::rule(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    let pc = Pc::read_for_rules(&[rule])?;
+    let host = local_host();
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let item = plan_one(rule, &pc, host.as_ref(), &led);
+    if !REAL {
+        eprintln!("This isn't Windows, so here is an example PC.\n");
+    }
+    if json {
+        return print_json(&item);
+    }
+    let r = item.rule;
+    println!("{}\n\n{}\n", ink.bold(r.title), ink.wrap(r.why, 0));
+    if let Some(cost) = r.cost {
+        let label = if r.risk == Risk::Security { ink.bad("Risk:") } else { ink.warn("Cost:") };
+        println!("{label} {cost}\n");
+    }
+    println!("{}. {}.", r.takes.label(), r.basis.label());
+    if let Some(url) = r.source {
+        println!("{}", ink.dim(url));
+    }
+    println!();
+    match &item.state {
+        State::Set => println!("Already set on this PC."),
+        State::No { why } => println!("{}", ink.wrap(why, 0)),
+        State::Ready { changes } => {
+            for c in changes {
+                println!(
+                    "{}\n  {} → {}",
+                    ink.dim(&c.slot.to_string()),
+                    c.slot.describe(&c.now),
+                    c.slot.describe(&c.want)
+                );
+            }
+            println!("\n  stratum apply {id}");
+            if r.takes == Takes::Now {
+                println!("  stratum test {id}   {}", ink.dim("find out whether it helps on this PC"));
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn show_myths(ink: &Ink, json: bool) -> Answered {
+    if json {
+        return print_json(&catalog::myths());
+    }
+    for m in catalog::myths() {
+        let verdict = match m.verdict {
+            Verdict::Harmful => ink.bad("Makes things worse"),
+            Verdict::NoEffect => ink.warn("Does nothing"),
+            Verdict::Depends => ink.warn("Depends on the PC"),
+        };
+        println!("{}\n{verdict}\n{}\n", ink.bold(m.claim), ink.wrap(m.truth, 0));
+    }
+    Ok(true)
+}
+
+fn test(ink: &Ink, id: &str, game: Option<&str>, json: bool) -> Answered {
+    let rule = catalog::rule(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    if rule.takes != Takes::Now {
+        return Err("Only rules that work right away can be tested, because a test switches them on and off".into());
+    }
+    let pc = Pc::read_for_rules(&[rule])?;
+    let mut host = local_host();
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let item = plan_one(rule, &pc, host.as_ref(), &led);
+    match &item.state {
+        State::Set => return Err("It's already on. Undo it first, then test it".into()),
+        State::No { why } => return Err(why.clone()),
+        State::Ready { .. } => {}
+    }
+    need_windows(&pc)?;
+    let length = Duration::from_secs(if game.is_some() { 30 } else { 5 });
+    let mut measure = || match game {
+        Some(exe) => presentmon::record(exe, length).map(|f| f.p99_ms),
+        None => Ok(bench::wakeup_p99(length)),
+    };
+    let runs = trial::PAIRS * 2;
+    let mut step = |done: usize| {
+        if !json {
+            eprint!("\r{done} of {runs} runs ");
+            let _ = io::stderr().flush();
+        }
+    };
+    step(0);
+    let mut engine = Engine::new(host.as_mut(), ledger::default_path());
+    let t = trial::run(&mut engine, &item, &mut measure, &mut step).map_err(|e| e.to_string())?;
+    if json {
+        return print_json(&t);
+    }
+    let what = if game.is_some() { "ms, slowest 1% of frames" } else { "µs, slowest 1% of thread wake-ups" };
+    println!("\r{}\n", ink.bold(item.rule.title));
+    println!("  off  {:.2} {}\n  on   {:.2} {}\n", t.off(), ink.dim(what), t.on(), ink.dim(what));
+    println!("{}", verdict(t.answer));
+    println!("{}", ink.dim(&format!("If it did nothing, you'd see a gap this big {:.0}% of the time.", t.p * 100.0)));
+    Ok(true)
+}
+
+fn verdict(answer: Answer) -> &'static str {
+    match answer {
+        Answer::Better => "It helps on this PC, so it stays on.",
+        Answer::Worse => "It makes this PC slower, so it's off again.",
+        Answer::NoDifference => "No clear difference, so it's off again.",
+    }
+}
+
+fn driver_table(ink: &Ink, found: &[drivers::Driver]) -> String {
+    let mut out = ink.dim("  Longest hold-up    Total  Driver") + "\n";
+    for d in found.iter().take(12) {
+        let worst = format!("{:>12.0} µs", d.worst_us);
+        let worst = if d.slow() { ink.bad(&worst) } else { worst };
+        out += &format!("  {worst}  {:>6.1} ms  {}  {}\n", d.total_ms, d.name, ink.dim(d.about()));
+    }
+    out
+}
+
+/// The worst seen so far, until Ctrl+C.
+fn watch_drivers(ink: &Ink) -> Answered {
+    let mut all: Vec<drivers::Driver> = Vec::new();
+    loop {
+        drivers::merge(&mut all, drivers::listen(Duration::from_secs(2))?);
+        // Clears the screen and starts at the top.
+        print!("\x1b[2J\x1b[H{}\nPress Ctrl+C to stop.\n", driver_table(ink, &all));
+        let _ = io::stdout().flush();
+    }
+}
+
+fn show_drivers(ink: &Ink, seconds: u64, json: bool) -> Answered {
+    if !json {
+        eprintln!("Listening for {seconds} seconds. Play a game or some music now, so there's something to catch.");
+    }
+    let found = drivers::listen(Duration::from_secs(seconds))?;
+    if json {
+        return print_json(&found);
+    }
+    println!("\n{}", driver_table(ink, &found));
+    match found.iter().find(|d| d.slow()) {
+        Some(d) => println!(
+            "{} held up the processor for {:.1} ms. That can cause stutter. Update that driver, or the device's firmware.",
+            d.name,
+            d.worst_us / 1000.0
+        ),
+        None => println!("Nothing here is slow enough to cause stutter."),
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        assert!(args::parse_from(["stratum", "apply", "game-mode", "dark-mode"]).is_ok());
+        assert!(args::parse_from(["stratum", "drivers", "--seconds", "0"]).is_err());
+    }
+
+    #[test]
+    fn a_misspelled_rule_changes_nothing() {
+        let ink = Ink::plain();
+        assert!(apply(&ink, &["game-mod".into()], false, false).is_err_and(|e| e.contains("game-mod")));
     }
 }

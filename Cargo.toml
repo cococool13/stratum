@@ -1,35 +1,19 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/stratum-types",
-    "crates/stratum-catalog",
-    "crates/stratum-solver",
-    "crates/stratum-ledger",
-    "crates/stratum-probe",
-    "crates/stratum-uefi",
-    "crates/stratum-gpu",
-    "crates/stratum-iso",
-    "crates/stratum-session",
-    "crates/stratum-executor",
-    "crates/stratum-theme",
+    "crates/stratum-core",
     "crates/stratum-cli",
     "crates/stratum-gui",
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-sha2 = "0.10"
-hex = "0.4"
-thiserror = "2.0"
-chrono = { version = "0.4", features = ["serde"] }
-clap = { version = "4.5", features = ["derive"] }
-uuid = { version = "1.16", features = ["v4", "serde"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_SystemInformation",
@@ -41,7 +25,17 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Security",
     "Win32_Devices_DeviceAndDriverInstallation",
-    "Win32_Storage_Vhd",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Time",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_Controls_Dialogs",
 ] }
 
 [workspace.lints.clippy]
@@ -50,7 +44,7 @@ unwrap_used = "deny"
 expect_used = "warn"
 
 [profile.release]
-lto = true
+lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"

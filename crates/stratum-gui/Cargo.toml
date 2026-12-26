@@ -9,19 +9,14 @@ name = "stratum-gui"
 path = "src/main.rs"
 
 [dependencies]
-stratum-types = { path = "../stratum-types" }
-stratum-catalog = { path = "../stratum-catalog" }
-stratum-solver = { path = "../stratum-solver" }
-stratum-ledger = { path = "../stratum-ledger" }
-stratum-probe = { path = "../stratum-probe" }
-stratum-uefi = { path = "../stratum-uefi" }
-stratum-gpu = { path = "../stratum-gpu" }
-stratum-iso = { path = "../stratum-iso" }
-stratum-session = { path = "../stratum-session" }
-stratum-executor = { path = "../stratum-executor" }
-stratum-theme = { path = "../stratum-theme" }
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+stratum-core = { path = "../stratum-core" }
+serde.workspace = true
 serde_json.workspace = true
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]
 workspace = true

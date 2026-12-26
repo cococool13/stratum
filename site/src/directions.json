@@ -1,0 +1,29 @@
+{
+  "oxide": {
+    "label": "Oxide Haze",
+    "scheme": "dark",
+    "strata": { "ladder": ["#3A404E", "#A19D98", "#E2D8C7", "#747883", "#1A1E29"], "seam": "#7C2D32", "dots": 0 },
+    "tokens": {
+      "bg": "#232836", "alt": "#1A1E29", "fg": "#E2D8C7", "fg-2": "#A9A5A0", "accent": "#D08C82",
+      "cta-bg": "#E2D8C7", "cta-fg": "#232836", "selection-bg": "#7C2D32", "selection-fg": "#E2D3CE"
+    }
+  },
+  "moon": {
+    "label": "Moon Haze",
+    "scheme": "light",
+    "strata": { "ladder": ["#C9C1B4", "#A19D98", "#747883", "#525764", "#232836"], "seam": "#E2D8C7", "dots": 0 },
+    "tokens": {
+      "bg": "#E2D8C7", "alt": "#D6CBB9", "fg": "#232836", "fg-2": "#4A4F5C", "accent": "#7C2D32",
+      "cta-bg": "#232836", "cta-fg": "#E2D8C7", "selection-bg": "#3A404E", "selection-fg": "#E2D8C7"
+    }
+  },
+  "shrine": {
+    "label": "Shrine Gate",
+    "scheme": "dark",
+    "strata": { "ladder": ["#2D1827", "#7C2D32", "#C57B71", "#5E3A4A", "#10121E"], "seam": "#E2D3CE", "dots": 1 },
+    "tokens": {
+      "bg": "#10121E", "alt": "#1C1424", "fg": "#E2D3CE", "fg-2": "#AE9C9B", "accent": "#D98F84",
+      "cta-bg": "#E2D3CE", "cta-fg": "#10121E", "selection-bg": "#C57B71", "selection-fg": "#10121E"
+    }
+  }
+}

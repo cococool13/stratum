@@ -143,7 +143,9 @@ pub fn start(tell: impl Fn(News) + Send + Sync + 'static) -> Sender<Job> {
             Ok(pc) => {
                 let mut w = Worker { pc, host, path, tell: tell.clone(), stop, initial_look: None };
                 // Overlap the first 84-rule probe with WebView2 cold-start so `Job::Hello` answers in ~0 ms.
-                w.initial_look = Some(w.look().and_then(answer));
+                if !w.stop.load(Ordering::Relaxed) {
+                    w.initial_look = Some(w.look().and_then(answer));
+                }
                 w
             }
             Err(why) => {

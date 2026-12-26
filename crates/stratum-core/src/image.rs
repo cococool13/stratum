@@ -80,7 +80,7 @@ impl Image {
 
     /// Apps the chosen rules remove. In an image they are left out altogether.
     pub fn apps(&self) -> Vec<&'static str> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(16);
         for id in &self.rules {
             if let Some(r) = rule(id) {
                 for a in r.actions {

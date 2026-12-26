@@ -29,7 +29,7 @@ const BACKGROUND: [(&str, &str); 18] = [
 pub fn spare(pc: &Pc) -> Result<Vec<u32>, String> {
     let class = pc.threads.iter().map(|t| t.class).max().unwrap_or(0);
     let cache = pc.threads.iter().filter(|t| t.class == class).map(|t| t.cache_mb).max().unwrap_or(0);
-    let mut rest = Vec::with_capacity(pc.threads.len());
+    let mut rest = Vec::new();
     for t in &pc.threads {
         if t.class != class || t.cache_mb != cache {
             rest.push(t.id);

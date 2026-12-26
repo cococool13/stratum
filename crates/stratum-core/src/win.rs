@@ -36,7 +36,7 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows_sys::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows_sys::Win32::System::Power::{
     GetSystemPowerStatus, PowerGetActiveScheme, PowerReadACValueIndex, PowerSetActiveScheme, PowerWriteACValueIndex,
@@ -133,7 +133,7 @@ impl TaskSched {
     fn connect() -> Result<Self, HostError> {
         // SAFETY: COM apartment init + CoCreateInstance + ITaskService::Connect/GetFolder.
         unsafe {
-            let hr_co = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+            let hr_co = CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
             let com_owned = hr_co >= 0;
             if hr_co < 0 && hr_co != RPC_E_CHANGED_MODE {
                 return Err(HostError::Failed(format!("COM init failed (0x{:08x})", hr_co as u32)));
@@ -1856,7 +1856,7 @@ fn is_system_drive_bitlocker() -> bool {
     let prop_name = wide("System.Volume.BitLockerProtection");
     // SAFETY: standard COM property store query with explicit Release and PropVariantClear.
     unsafe {
-        let hr_co = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        let hr_co = CoInitializeEx(null(), COINIT_MULTITHREADED as u32);
         let mut store: *mut c_void = null_mut();
         let hr = SHGetPropertyStoreFromParsingName(
             path.as_ptr(),

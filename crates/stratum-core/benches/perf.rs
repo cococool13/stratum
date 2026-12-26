@@ -528,8 +528,8 @@ fn main() {
     let _ = std::fs::remove_dir_all(&tmp);
 
     if std::env::var_os("STRATUM_BENCH_CHECK").is_some() {
-        // Pure-CPU CI gate allows 2.0x for shared-VM clock differences; hardware-floor fsync/DRAM
-        // benches allow 4.5x on virtualized CI storage/EPT. Allocation counts stay strictly 1.0x.
+        // Pure-CPU CI gate allows 2.0x on Unix and 3.0x on Windows (HeapAlloc + Xeon VM vs Apple Silicon);
+        // hardware-floor fsync/DRAM benches allow 4.5x on virtualized CI storage/EPT. Allocation counts stay strictly 1.0x.
         let is_ci = std::env::var_os("CI").is_some();
         let mut failed = 0usize;
         for row in &results {
@@ -537,6 +537,8 @@ fn main() {
                 1.0
             } else if row.hw_bound {
                 4.5
+            } else if cfg!(windows) {
+                3.0
             } else {
                 2.0
             };

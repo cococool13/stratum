@@ -113,7 +113,6 @@ struct Worker {
     path: PathBuf,
     tell: Tell,
     stop: Arc<AtomicBool>,
-    initial_look: Option<Result<Box<RawValue>, String>>,
 }
 
 /// Starts the worker. Dropping every sender ends it.
@@ -135,20 +134,19 @@ pub fn start(tell: impl Fn(News) + Send + Sync + 'static) -> Sender<Job> {
     });
     let tell: Tell = Arc::new(tell);
     thread::spawn(move || {
-        // Read before the page asks, so the answer is there sooner.
+        // Wait for the first job before probing Windows so WebView2 startup has no COM/Win32 contention
+        // and an early Close exits immediately.
+        let first = match queue.recv() {
+            Ok(Job::Close) | Err(_) => return tell(News::Bye),
+            Ok(job) => job,
+        };
         let pc = Pc::read();
         let host = local_host();
         let path = if REAL { ledger::default_path() } else { example_ledger() };
         let mut worker = match pc {
-            Ok(pc) => {
-                let mut w = Worker { pc, host, path, tell: tell.clone(), stop, initial_look: None };
-                // Overlap the first 84-rule probe with WebView2 cold-start so `Job::Hello` answers in ~0 ms.
-                if !w.stop.load(Ordering::Relaxed) {
-                    w.initial_look = Some(w.look().and_then(answer));
-                }
-                w
-            }
+            Ok(pc) => Worker { pc, host, path, tell: tell.clone(), stop },
             Err(why) => {
+                tell(News::Failed { job: "look", why: why.clone() });
                 for job in queue {
                     if matches!(job, Job::Close) {
                         break;
@@ -158,7 +156,9 @@ pub fn start(tell: impl Fn(News) + Send + Sync + 'static) -> Sender<Job> {
                 return tell(News::Bye);
             }
         };
-        let mut focused = false;
+        let mut focused = matches!(first, Job::Focus { on: true });
+        worker.stop.store(false, Ordering::Relaxed);
+        worker.run(first);
         loop {
             // Programs that start while focus is on have to be moved too.
             let job = match queue.recv_timeout(Duration::from_secs(if focused { 15 } else { 86_400 })) {
@@ -260,17 +260,7 @@ impl Worker {
 
     fn run(&mut self, job: Job) {
         let name = match &job {
-            Job::Hello => {
-                if let Some(pre) = self.initial_look.take() {
-                    let news = match pre {
-                        Ok(look) => News::Look { look },
-                        Err(why) => News::Failed { job: "look", why },
-                    };
-                    (self.tell)(news);
-                    return;
-                }
-                return self.refresh();
-            }
+            Job::Hello => return self.refresh(),
             Job::Listen { seconds } => return self.listen(*seconds),
             Job::Stop | Job::Close => return,
             Job::Change { .. } => "change",

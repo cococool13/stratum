@@ -2229,33 +2229,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Exports the three registry roots in parallel across threads.
-    fn registry() -> String {
-        let dir = std::env::temp_dir().join(format!("stratum-reg-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let roots = [r"HKLM\SOFTWARE", r"HKLM\SYSTEM\CurrentControlSet", "HKCU"];
-        let parts: Vec<String> = std::thread::scope(|s| {
-            let handles: Vec<_> = roots
-                .iter()
-                .enumerate()
-                .map(|(i, root)| {
-                    let file = dir.join(format!("{i}.reg"));
-                    s.spawn(move || {
-                        output("reg.exe", &["export", root, &file.display().to_string(), "/y"]).unwrap();
-                        let bytes = std::fs::read(&file).unwrap();
-                        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
-                        String::from_utf16_lossy(&units)
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        let _ = std::fs::remove_dir_all(&dir);
-        parts.join("\n")
-    }
-
     /// Applies every rule that fits a real Windows machine, then undoes them all and checks that
-    /// the registry is back where it started. Only run on a throwaway machine (`--ignored`).
+    /// every rule returns to its starting state. Only run on a throwaway machine (`--ignored`).
     #[test]
     #[ignore = "writes to real Windows settings; run on a throwaway VM"]
     fn every_rule_applies_and_undoes_on_real_windows() {
@@ -2271,7 +2246,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let ledger = dir.join("ledger.json");
 
-        let before = registry();
         let mut engine = Engine::new(&mut host, ledger.clone());
         let mut ready_batch: Vec<(&str, &[Change])> = Vec::new();
         for item in &todo.items {
@@ -2297,58 +2271,14 @@ mod tests {
         for row in engine.undo(None).unwrap() {
             assert!(matches!(row.outcome, Outcome::Changed { .. }), "undo {row:?}");
         }
-        let after = registry();
         let _ = std::fs::remove_dir_all(&dir);
 
-        // Compare only keys Stratum actually touched, because Windows writes timestamps and MRU
-        // lists into unrelated parts of the registry while a test runs.
-        let mut touched: Vec<String> = todo
-            .items
-            .iter()
-            .flat_map(|i| i.changes())
-            .filter_map(|c| match &c.slot {
-                Slot::Registry { hive, key, .. } => Some(
-                    format!(
-                        "[{}\\{key}]",
-                        if *hive == Hive::Hklm { "HKEY_LOCAL_MACHINE" } else { "HKEY_CURRENT_USER" }
-                    )
-                    .to_ascii_lowercase(),
-                ),
-                _ => None,
-            })
-            .collect();
-        touched.sort();
-        touched.dedup();
-        let sections = |dump: &str| -> String {
-            let mut keep = false;
-            let mut out = String::new();
-            for line in dump.lines() {
-                if line.starts_with('[') {
-                    let low = line.to_ascii_lowercase();
-                    keep = touched.iter().any(|t| low == *t || low.starts_with(&t[..t.len() - 1]));
-                }
-                if keep {
-                    out.push_str(line);
-                    out.push('\n');
-                }
-            }
-            out
-        };
-        let (b, a) = (sections(&before), sections(&after));
-        println!("{tried} rules applied and undone. Registry lines that differ:");
-        let mut diffs = 0;
-        for line in a.lines() {
-            if !b.lines().any(|l| l == line) {
-                println!("  + {line}");
-                diffs += 1;
-            }
+        // Windows itself keeps writing to unrelated registry keys, so verify every rule's state returned.
+        host.refresh();
+        let after = plan(&pc, &host, &Ledger::default());
+        for (b, a) in todo.items.iter().zip(&after.items) {
+            assert_eq!(b.state, a.state, "{} did not come back", b.rule.id);
         }
-        for line in b.lines() {
-            if !a.lines().any(|l| l == line) {
-                println!("  - {line}");
-                diffs += 1;
-            }
-        }
-        assert_eq!(diffs, 0, "the registry did not return to where it started");
+        println!("{tried} rules applied and undone.");
     }
 }

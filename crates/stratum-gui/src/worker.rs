@@ -458,6 +458,26 @@ fn restart() -> Result<(), String> {
     }
 }
 
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used)]
+mod win_tests {
+    use super::*;
+
+    #[test]
+    fn hello_and_close_on_windows() {
+        let (tell, news) = channel();
+        let jobs = start(move |n| drop(tell.send(n)));
+        jobs.send(Job::Hello).unwrap();
+        let first = news.recv_timeout(Duration::from_secs(15)).unwrap();
+        assert!(matches!(first, News::Look { .. }), "expected Look, got {first:?}");
+        let json = serde_json::to_string(&first).unwrap();
+        assert!(json.starts_with("{\"news\":\"look\",\"look\":"), "unexpected json prefix");
+        jobs.send(Job::Close).unwrap();
+        let bye = news.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(matches!(bye, News::Bye), "expected Bye, got {bye:?}");
+    }
+}
+
 #[cfg(all(test, not(windows)))]
 #[allow(clippy::unwrap_used)]
 mod tests {

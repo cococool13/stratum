@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState } from "preact/hooks";
 import { ask, make, useStratum, type Look } from "./link";
 import { Button, Change, count, Fold, Out } from "./ui";
 
@@ -23,7 +23,7 @@ export function Changes({ look, group, setGroup }: { look: Look; group: string; 
   return (
     <div className="pair">
       <nav className="side" aria-label="Groups">
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search all changes" />
+        <input type="search" value={query} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Search" aria-label="Search all changes" />
         {all.map((g) => (
           <button key={g.id} type="button" aria-current={!q && g.id === open.id ? "true" : undefined} onClick={() => { setGroup(g.id); setQuery(""); }}>
             {g.title}

@@ -61,9 +61,10 @@ fn run<T: for<'de> Deserialize<'de>>(
     serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 
+/// Native Rust discovery (~0.5 ms vs ~800 ms PowerShell spawn).
 #[cfg(windows)]
 pub fn find(pc: &Pc) -> Result<Package, String> {
-    run(pc, "find", &[], &mut |_| {})
+    crate::win::gpu_find(card(pc)?)
 }
 
 /// Installs only the driver from `package`. With `extras`, also removes the maker's add-ons.

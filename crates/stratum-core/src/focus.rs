@@ -27,8 +27,14 @@ const BACKGROUND: [(&str, &str); 18] = [
 
 /// The CPU set ids background programs may keep, or why this PC gains nothing.
 pub fn spare(pc: &Pc) -> Result<Vec<u32>, String> {
-    let best: Vec<u32> = pc.best_threads().iter().map(|t| t.id).collect();
-    let rest: Vec<u32> = pc.threads.iter().map(|t| t.id).filter(|id| !best.contains(id)).collect();
+    let class = pc.threads.iter().map(|t| t.class).max().unwrap_or(0);
+    let cache = pc.threads.iter().filter(|t| t.class == class).map(|t| t.cache_mb).max().unwrap_or(0);
+    let mut rest = Vec::with_capacity(pc.threads.len());
+    for t in &pc.threads {
+        if t.class != class || t.cache_mb != cache {
+            rest.push(t.id);
+        }
+    }
     if !rest.is_empty() {
         return Ok(rest);
     }

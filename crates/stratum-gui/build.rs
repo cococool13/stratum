@@ -4,6 +4,14 @@
 use std::path::Path;
 use std::{env, fs};
 
+const ASSETS: [&str; 5] = [
+    "app.html",
+    "app.js",
+    "app.css",
+    "gabarito-latin-wght-normal.woff2",
+    "jetbrains-mono-latin-wght-normal.woff2",
+];
+
 fn main() {
     let var = |name: &str| env::var(name).unwrap_or_default();
     let release = var("PROFILE") == "release";
@@ -14,8 +22,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let from = Path::new("../../site/dist-app");
     println!("cargo:rerun-if-changed={}", from.display());
-    for name in ["app.html", "app.js", "app.css"] {
-        let made = fs::read(from.join(name)).unwrap_or_else(|_| {
+    for name in ASSETS {
+        let src = from.join(name);
+        println!("cargo:rerun-if-changed={}", src.display());
+        let made = fs::read(&src).unwrap_or_else(|_| {
             // Checks and tests don't need the interface, but nobody should ship without it.
             assert!(!release, "Build the interface first: cd site && npm ci && npm run build:app");
             b"Run npm run build:app in the site folder, then build this again.".to_vec()

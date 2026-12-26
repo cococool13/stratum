@@ -1,11 +1,10 @@
-import { createRoot } from "react-dom/client";
-import "@fontsource-variable/gabarito";
-import "@fontsource-variable/jetbrains-mono";
+import { render } from "preact";
 import "./base.css";
 import "./site.css";
-import { demo } from "./app/demo";
-import { connect } from "./app/link";
+import { connect, hear } from "./app/link";
 import { Site } from "./Site";
 
-createRoot(document.getElementById("root")!).render(<Site />);
-connect(demo);
+render(<Site />, document.getElementById("root")!);
+void import("./app/demo")
+  .then((m) => connect(m.demo))
+  .catch(() => hear({ news: "failed", job: "look", why: "Couldn't load the example" }));

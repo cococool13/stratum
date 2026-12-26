@@ -1,115 +1,39 @@
 //! `stratum`, the command line. Reading is open to anyone. Changing Windows needs an administrator.
 
+mod args;
 mod ink;
 mod tools;
 
 use std::collections::BTreeSet;
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use args::{Args, Command, Parsed};
 use ink::Ink;
 use serde_json::json;
 use stratum_core::catalog::{self, Goal, Risk, Takes, Verdict};
 use stratum_core::engine::Outcome;
+use stratum_core::host::ReadCache;
 use stratum_core::trial::{self, Answer};
 use stratum_core::{
-    Engine, Host, Item, Pc, Plan, REAL, State, bench, checks, drivers, ledger, local_host, plan, presentmon,
+    Change, Engine, Host, Item, Pc, Plan, REAL, State, bench, checks, drivers, is_admin, ledger, local_host, plan,
+    plan_one, plan_some, presentmon,
 };
 
-#[derive(Parser)]
-#[command(name = "stratum", version, about = "Tune Windows for games, and undo any of it exactly.")]
-#[command(
-    after_help = "Run it with no command to see what it would change. Nothing changes until you run `stratum apply`."
-)]
-struct Args {
-    #[command(subcommand)]
-    command: Option<Command>,
-    /// Print JSON instead of text
-    #[arg(long, global = true)]
-    json: bool,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Show what Stratum would change on this PC (the default)
-    Plan,
-    /// Make the recommended changes, or only the rules you name
-    Apply {
-        rules: Vec<String>,
-        /// Read the rules from a file, one per line
-        #[arg(long, conflicts_with_all = ["rules", "changed_back"])]
-        file: Option<PathBuf>,
-        /// Only set again what Windows changed back
-        #[arg(long, conflicts_with = "rules")]
-        changed_back: bool,
-    },
-    /// Put everything back, or only the rules you name
-    Undo { rules: Vec<String> },
-    /// Show what Stratum has changed, and what Windows changed back
-    Status,
-    /// List every rule, or explain one
-    Rules { rule: Option<String> },
-    /// Popular tweaks that do nothing or make things worse
-    Myths,
-    /// Find out whether a rule helps on this PC, and keep it only if it does
-    Test {
-        rule: String,
-        /// Measure a running game, such as cs2.exe (takes about 8 minutes)
-        #[arg(long)]
-        game: Option<String>,
-    },
-    /// Find drivers that cause stutter or crackling sound
-    Drivers {
-        /// How long to listen
-        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(1..=600))]
-        seconds: u64,
-        /// Keep listening and update the list every 2 seconds
-        #[arg(long, conflicts_with_all = ["seconds", "json"])]
-        live: bool,
-    },
-    /// Show what Stratum found out about this PC
-    Pc,
-    /// Measure how quickly Windows and memory respond (takes about 10 seconds)
-    Bench,
-    /// Install a graphics driver without the software that comes with it
-    Gpu {
-        #[command(subcommand)]
-        what: Option<tools::Gpu>,
-    },
-    /// Read and change BIOS settings from Windows
-    Bios {
-        /// AMI's SCEWIN_64.exe, if MSI Center isn't installed
-        #[arg(long, global = true)]
-        tool: Option<PathBuf>,
-        #[command(subcommand)]
-        what: Option<tools::Bios>,
-    },
-    /// Keep background apps off your game's cores until you press Enter
-    Focus,
-    /// Build a Windows installer with your choices already in it
-    Image {
-        /// Where to save the new ISO
-        #[arg(long)]
-        out: PathBuf,
-        /// Let Setup run on a PC without TPM 2.0 or Secure Boot
-        #[arg(long)]
-        old_pc: bool,
-        #[command(flatten)]
-        image: tools::Custom,
-    },
-    /// Put a second, custom Windows next to this one, without changing any partition
-    Second {
-        #[command(subcommand)]
-        what: tools::Second,
-    },
-}
-
 fn main() -> ExitCode {
-    let args = Args::parse();
     let ink = Ink::detect();
+    let args = match args::parse_env() {
+        Ok(Parsed::Run(a)) => a,
+        Ok(Parsed::Print(text)) => {
+            println!("{text}");
+            return ExitCode::SUCCESS;
+        }
+        Err(why) => {
+            eprintln!("{} {why}", ink.bad("Error:"));
+            return ExitCode::from(2);
+        }
+    };
     match run(args, &ink) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -158,7 +82,11 @@ fn lines(file: &std::path::Path) -> Result<Vec<String>, String> {
 }
 
 fn print_json(value: &impl serde::Serialize) -> Answered {
-    println!("{}", serde_json::to_string_pretty(value).map_err(|e| e.to_string())?);
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    serde_json::to_writer_pretty(&mut out, value).map_err(|e| e.to_string())?;
+    out.write_all(b"\n").map_err(|e| e.to_string())?;
+    out.flush().map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -171,6 +99,16 @@ fn look() -> Result<(Pc, Box<dyn Host>, Plan), String> {
         eprintln!("This isn't Windows, so here is an example PC.\n");
     }
     Ok((pc, host, plan))
+}
+
+fn need_windows_fast() -> Result<(), String> {
+    if !REAL {
+        return Err("Changing settings needs Windows".into());
+    }
+    if !is_admin() {
+        return Err("Changing Windows needs administrator rights. Right-click Terminal, choose Run as administrator, and run this again".into());
+    }
+    Ok(())
 }
 
 fn need_windows(pc: &Pc) -> Result<(), String> {
@@ -228,47 +166,105 @@ fn show_plan(ink: &Ink, json: bool) -> Answered {
 }
 
 fn apply(ink: &Ink, names: &[String], changed_back: bool, json: bool) -> Answered {
-    if let Some(bad) = names.iter().find(|n| catalog::rule(n).is_none()) {
-        return Err(format!("There is no rule called {bad}. Run `stratum rules` to see them all"));
-    }
-    let (pc, mut host, plan) = look()?;
-    need_windows(&pc)?;
-    let mut engine = Engine::new(host.as_mut(), ledger::default_path());
-    let led = engine.ledger().map_err(|e| e.to_string())?;
-    let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
-    let picked: Vec<&Item> = if changed_back {
-        plan.items.iter().filter(|i| drifted.contains(&i.rule.id)).collect()
-    } else if names.is_empty() {
-        let mut picked: Vec<_> = plan.recommended().collect();
-        picked.extend(plan.items.iter().filter(|i| i.ready() && !i.rule.recommended && drifted.contains(&i.rule.id)));
-        picked
-    } else {
-        plan.items.iter().filter(|i| names.contains(&i.rule.id)).collect()
-    };
-    let mut rows = Vec::new();
-    let (mut good, mut takes) = (true, None::<Takes>);
-    for item in picked {
-        let r = item.rule;
-        let outcome = match &item.state {
-            State::Ready { changes } => engine.apply(&r.id, changes).map_err(|e| e.to_string())?,
-            State::Set => Outcome::Already,
-            State::No { why } => {
-                if !json {
-                    println!("{} {}  {}", ink.dim("-"), r.title, ink.dim(why));
+    let mut selected_rules = Vec::with_capacity(names.len());
+    let mut seen_names = std::collections::HashSet::with_capacity(names.len());
+    for n in names {
+        match catalog::rule(n) {
+            Some(r) => {
+                if seen_names.insert(r.id) {
+                    selected_rules.push(r);
                 }
-                rows.push(json!({ "rule": r.id, "result": "skipped", "why": why }));
-                continue;
             }
-        };
-        if !json {
-            tell(ink, &r.title, &outcome);
+            None => return Err(format!("There is no rule called {n}. Run `stratum rules` to see them all")),
         }
-        good &= !matches!(outcome, Outcome::Failed { .. });
-        if matches!(outcome, Outcome::Changed { .. }) {
-            takes = takes.max(Some(r.takes));
-        }
-        rows.push(json!({ "rule": r.id, "outcome": outcome }));
     }
+    need_windows_fast()?;
+    let mut host = local_host();
+    let led_path = ledger::default_path();
+    let led = ledger::load(&led_path).map_err(|e| e.to_string())?;
+
+    let items: Vec<Item> = if !selected_rules.is_empty() {
+        // Fast path: probe only what these rules actually need, and evaluate only them.
+        let pc = Pc::read_for_rules(&selected_rules)?;
+        plan_some(&selected_rules, &pc, host.as_ref(), &led).items
+    } else if changed_back {
+        let engine = Engine::new(host.as_mut(), led_path.clone());
+        let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
+        let drifted_rules: Vec<_> = catalog::rules().iter().filter(|r| drifted.contains(r.id)).collect();
+        if drifted_rules.is_empty() {
+            Vec::new()
+        } else {
+            let pc = Pc::read_for_rules(&drifted_rules)?;
+            plan_some(&drifted_rules, &pc, host.as_ref(), &led).items
+        }
+    } else {
+        let pc = Pc::read()?;
+        let mut cached = ReadCache::new(host.as_ref());
+        let full = plan(&pc, &cached, &led);
+        let engine = Engine::new(&mut cached, led_path.clone());
+        let drifted: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
+        full.items
+            .into_iter()
+            .filter(|i| {
+                (i.rule.recommended && i.ready() && i.instead.is_none()) || (i.ready() && drifted.contains(i.rule.id))
+            })
+            .collect()
+    };
+
+    // Stream output live in exact input/catalog order while batching all Ready items in one WAL pass.
+    let mut ready_batch: Vec<(&str, &[Change])> = Vec::new();
+    for item in &items {
+        if let State::Ready { changes } = &item.state {
+            ready_batch.push((item.rule.id, changes.as_slice()));
+        }
+    }
+    let mut rows = Vec::with_capacity(items.len());
+    let (mut good, mut takes) = (true, None::<Takes>);
+    let mut cursor = 0usize;
+    let flush_non_ready = |cursor: &mut usize, rows: &mut Vec<serde_json::Value>| {
+        while *cursor < items.len() {
+            let r = items[*cursor].rule;
+            match &items[*cursor].state {
+                State::Ready { .. } => break,
+                State::Set => {
+                    let outcome = Outcome::Already;
+                    if !json {
+                        tell(ink, r.title, &outcome);
+                    }
+                    rows.push(json!({ "rule": r.id, "outcome": outcome }));
+                }
+                State::No { why } => {
+                    if !json {
+                        println!("{} {}  {}", ink.dim("-"), r.title, ink.dim(why));
+                    }
+                    rows.push(json!({ "rule": r.id, "result": "skipped", "why": why }));
+                }
+            }
+            *cursor += 1;
+        }
+    };
+    if !ready_batch.is_empty() {
+        let mut engine = Engine::new(host.as_mut(), led_path);
+        engine
+            .apply_batch(&ready_batch, |_id, outcome| {
+                flush_non_ready(&mut cursor, &mut rows);
+                if cursor < items.len() {
+                    let r = items[cursor].rule;
+                    cursor += 1;
+                    if !json {
+                        tell(ink, r.title, outcome);
+                    }
+                    good &= !matches!(outcome, Outcome::Failed { .. });
+                    if matches!(outcome, Outcome::Changed { .. }) {
+                        takes = takes.max(Some(r.takes));
+                    }
+                    rows.push(json!({ "rule": r.id, "outcome": outcome }));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    flush_non_ready(&mut cursor, &mut rows);
+
     if json {
         print_json(&json!({ "rules": rows, "takes": takes }))?;
         return Ok(good);
@@ -300,20 +296,20 @@ fn tell(ink: &Ink, title: &str, outcome: &Outcome) {
 }
 
 fn title(id: &str) -> &str {
-    catalog::rule(id).map_or(id, |r| r.title.as_str())
+    catalog::rule(id).map_or(id, |r| r.title)
 }
 
 fn undo(ink: &Ink, names: &[String], json: bool) -> Answered {
-    let (pc, mut host, _) = look()?;
-    need_windows(&pc)?;
+    // Fast path: undo needs neither Pc::read() nor plan().
+    need_windows_fast()?;
+    let mut host = local_host();
     let mut engine = Engine::new(host.as_mut(), ledger::default_path());
-    let mut rows = Vec::new();
-    if names.is_empty() {
-        rows = engine.undo(None).map_err(|e| e.to_string())?;
-    }
-    for n in names {
-        rows.extend(engine.undo(Some(n)).map_err(|e| e.to_string())?);
-    }
+    let rows = if names.is_empty() {
+        engine.undo(None).map_err(|e| e.to_string())?
+    } else {
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        engine.undo_batch(&refs).map_err(|e| e.to_string())?
+    };
     let good = rows.iter().all(|r| !matches!(r.outcome, Outcome::Failed { .. }));
     if json {
         print_json(&rows)?;
@@ -346,7 +342,7 @@ fn status(ink: &Ink, json: bool) -> Answered {
     let mut last = "";
     for e in &active {
         if e.rule != last {
-            let day = e.at.with_timezone(&chrono::Local).format("%Y-%m-%d");
+            let day = e.at.local_date();
             println!("\n{}  {}", ink.bold(title(&e.rule)), ink.dim(&format!("{}, {day}", e.rule)));
             last = &e.rule;
         }
@@ -368,8 +364,8 @@ fn status(ink: &Ink, json: bool) -> Answered {
 }
 
 fn show_rules(ink: &Ink, id: Option<&str>, json: bool) -> Answered {
-    let (_, _, plan) = look()?;
     let Some(id) = id else {
+        let (_, _, plan) = look()?;
         if json {
             return print_json(&plan.items);
         }
@@ -389,18 +385,25 @@ fn show_rules(ink: &Ink, id: Option<&str>, json: bool) -> Answered {
         println!("{}", ink.dim("stratum rules <name> explains one"));
         return Ok(true);
     };
-    let item = plan.get(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    let rule = catalog::rule(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    let pc = Pc::read_for_rules(&[rule])?;
+    let host = local_host();
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let item = plan_one(rule, &pc, host.as_ref(), &led);
+    if !REAL {
+        eprintln!("This isn't Windows, so here is an example PC.\n");
+    }
     if json {
-        return print_json(item);
+        return print_json(&item);
     }
     let r = item.rule;
-    println!("{}\n\n{}\n", ink.bold(&r.title), ink.wrap(&r.why, 0));
-    if let Some(cost) = &r.cost {
+    println!("{}\n\n{}\n", ink.bold(r.title), ink.wrap(r.why, 0));
+    if let Some(cost) = r.cost {
         let label = if r.risk == Risk::Security { ink.bad("Risk:") } else { ink.warn("Cost:") };
         println!("{label} {cost}\n");
     }
     println!("{}. {}.", r.takes.label(), r.basis.label());
-    if let Some(url) = &r.source {
+    if let Some(url) = r.source {
         println!("{}", ink.dim(url));
     }
     println!();
@@ -435,18 +438,21 @@ fn show_myths(ink: &Ink, json: bool) -> Answered {
             Verdict::NoEffect => ink.warn("Does nothing"),
             Verdict::Depends => ink.warn("Depends on the PC"),
         };
-        println!("{}\n{verdict}\n{}\n", ink.bold(&m.claim), ink.wrap(&m.truth, 0));
+        println!("{}\n{verdict}\n{}\n", ink.bold(m.claim), ink.wrap(m.truth, 0));
     }
     Ok(true)
 }
 
 fn test(ink: &Ink, id: &str, game: Option<&str>, json: bool) -> Answered {
-    let (pc, mut host, plan) = look()?;
-    let item = plan.get(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    let rule = catalog::rule(id).ok_or_else(|| format!("There is no rule called {id}"))?;
+    if rule.takes != Takes::Now {
+        return Err("Only rules that work right away can be tested, because a test switches them on and off".into());
+    }
+    let pc = Pc::read_for_rules(&[rule])?;
+    let mut host = local_host();
+    let led = ledger::load(&ledger::default_path()).map_err(|e| e.to_string())?;
+    let item = plan_one(rule, &pc, host.as_ref(), &led);
     match &item.state {
-        _ if item.rule.takes != Takes::Now => {
-            return Err("Only rules that work right away can be tested, because a test switches them on and off".into());
-        }
         State::Set => return Err("It's already on. Undo it first, then test it".into()),
         State::No { why } => return Err(why.clone()),
         State::Ready { .. } => {}
@@ -466,12 +472,12 @@ fn test(ink: &Ink, id: &str, game: Option<&str>, json: bool) -> Answered {
     };
     step(0);
     let mut engine = Engine::new(host.as_mut(), ledger::default_path());
-    let t = trial::run(&mut engine, item, &mut measure, &mut step).map_err(|e| e.to_string())?;
+    let t = trial::run(&mut engine, &item, &mut measure, &mut step).map_err(|e| e.to_string())?;
     if json {
         return print_json(&t);
     }
     let what = if game.is_some() { "ms, slowest 1% of frames" } else { "µs, slowest 1% of thread wake-ups" };
-    println!("\r{}\n", ink.bold(&item.rule.title));
+    println!("\r{}\n", ink.bold(item.rule.title));
     println!("  off  {:.2} {}\n  on   {:.2} {}\n", t.off(), ink.dim(what), t.on(), ink.dim(what));
     println!("{}", verdict(t.answer));
     println!("{}", ink.dim(&format!("If it did nothing, you'd see a gap this big {:.0}% of the time.", t.p * 100.0)));
@@ -530,13 +536,11 @@ fn show_drivers(ink: &Ink, seconds: u64, json: bool) -> Answered {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory;
 
     #[test]
     fn the_command_line_is_well_formed() {
-        Args::command().debug_assert();
-        assert!(Args::try_parse_from(["stratum", "apply", "game-mode", "dark-mode"]).is_ok());
-        assert!(Args::try_parse_from(["stratum", "drivers", "--seconds", "0"]).is_err());
+        assert!(args::parse_from(["stratum", "apply", "game-mode", "dark-mode"]).is_ok());
+        assert!(args::parse_from(["stratum", "drivers", "--seconds", "0"]).is_err());
     }
 
     #[test]

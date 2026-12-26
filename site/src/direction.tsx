@@ -1,10 +1,60 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import directions from "./directions.json";
 
 export type DirectionId = keyof typeof directions;
 export const DIRECTIONS = directions;
 const IDS = Object.keys(directions) as DirectionId[];
 const KEY = "stratum.direction";
+
+/** Tear-free synchronous store subscription (uses useLayoutEffect + live read so Preact's deferred useEffect never stalls startup). */
+export function useStore<T>(subscribe: (f: () => void) => () => void, getSnapshot: () => T): T {
+  const [, bump] = useState(0);
+  const current = getSnapshot();
+  const snapRef = useRef(current);
+  snapRef.current = current;
+
+  useLayoutEffect(() => {
+    const sync = () => {
+      const next = getSnapshot();
+      if (!Object.is(snapRef.current, next)) {
+        snapRef.current = next;
+        bump((n) => n + 1);
+      }
+    };
+    sync();
+    return subscribe(sync);
+  }, [subscribe, getSnapshot]);
+
+  return current;
+}
+
+/** Selector-based store subscription: re-renders only when `select(getSnapshot())` changes by `Object.is`. */
+export function useStoreSelected<T, S>(
+  subscribe: (f: () => void) => () => void,
+  getSnapshot: () => T,
+  select: (state: T) => S,
+): S {
+  const [, bump] = useState(0);
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const current = select(getSnapshot());
+  const snapRef = useRef(current);
+  snapRef.current = current;
+
+  useLayoutEffect(() => {
+    const sync = () => {
+      const next = selectRef.current(getSnapshot());
+      if (!Object.is(snapRef.current, next)) {
+        snapRef.current = next;
+        bump((n) => n + 1);
+      }
+    };
+    sync();
+    return subscribe(sync);
+  }, [subscribe, getSnapshot]);
+
+  return current;
+}
 
 function stored(): DirectionId {
   try {
@@ -43,7 +93,9 @@ export function nextDirection() {
 
 export const watchDirection = (f: () => void) => {
   heard.add(f);
-  return () => heard.delete(f);
+  return () => {
+    heard.delete(f);
+  };
 };
 export const direction = () => directions[now];
-export const useDirection = () => useSyncExternalStore(watchDirection, direction);
+export const useDirection = () => useStore(watchDirection, direction);

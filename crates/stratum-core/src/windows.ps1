@@ -19,12 +19,15 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 function Say($text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }
 function Need($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" } }
+function NeedDism($what) { if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "$what failed (exit code $LASTEXITCODE)" } }
 
+$homeDir = Split-Path $Work
 $answers = Join-Path $Work 'autounattend.xml'
 $choices = Join-Path $Work 'choices.txt'
 $big = Join-Path $Work 'big'
 $note = Join-Path $Work 'big.txt'
-$record = Join-Path (Split-Path $Work) 'second.json'
+$record = Join-Path $homeDir 'second.json'
+$toolsDir = Join-Path $homeDir 'tools'
 
 # Makes a folder that only administrators and Windows can touch, wherever it is.
 function Own($folder) {
@@ -85,43 +88,58 @@ function DefaultAccount($root, [scriptblock]$body) {
 # Puts the choices into a Windows that isn't running, whether it's an open image or a virtual disk.
 function Customize($root) {
   $names = $Apps -split ',' | Where-Object { $_ }
-  foreach ($app in Get-AppxProvisionedPackage -Path $root | Where-Object { $names -contains $_.DisplayName }) {
-    Say "Removing $($app.DisplayName)"
-    Remove-AppxProvisionedPackage -Path $root -PackageName $app.PackageName | Out-Null
+  if ($names) {
+    foreach ($app in Get-AppxProvisionedPackage -Path $root | Where-Object { $names -contains $_.DisplayName }) {
+      Say "Removing $($app.DisplayName)"
+      Remove-AppxProvisionedPackage -Path $root -PackageName $app.PackageName | Out-Null
+    }
   }
-  if ($Quiet) {
-    # New accounts start from this file, so suggested apps never get the chance to install.
-    Say 'Turning off suggested apps for new accounts'
+  # Load NTUSER.DAT at most once even when both Quiet and Lean are selected.
+  if ($Quiet -or $Lean) {
     DefaultAccount $root {
-      $key = 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
-      foreach ($name in 'SilentInstalledAppsEnabled', 'PreInstalledAppsEnabled', 'OemPreInstalledAppsEnabled') {
-        reg.exe add $key /v $name /t REG_DWORD /d 0 /f | Out-Null
-        Need 'Changing the default account'
+      if ($Quiet) {
+        Say 'Turning off suggested apps for new accounts'
+        $key = 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+        foreach ($name in 'SilentInstalledAppsEnabled', 'PreInstalledAppsEnabled', 'OemPreInstalledAppsEnabled') {
+          reg.exe add $key /v $name /t REG_DWORD /d 0 /f | Out-Null
+          Need 'Changing the default account'
+        }
+      }
+      if ($Lean) {
+        Say 'Removing OneDrive setup'
+        reg.exe query 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\Run' /v OneDriveSetup | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+          reg.exe delete 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\Run' /v OneDriveSetup /f | Out-Null
+          Need 'Removing OneDrive setup'
+        }
       }
     }
   }
   if ($Lean) {
-    Say 'Removing OneDrive setup'
-    DefaultAccount $root {
-      reg.exe query 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\Run' /v OneDriveSetup | Out-Null
-      if ($LASTEXITCODE -eq 0) {
-        reg.exe delete 'HKLM\StratumImage\Software\Microsoft\Windows\CurrentVersion\Run' /v OneDriveSetup /f | Out-Null
-        Need 'Removing OneDrive setup'
-      }
+    # Batch all feature disables into a single DISM transaction instead of opening DISM per feature.
+    $feats = @(Get-WindowsOptionalFeature -Path $root | Where-Object {
+      $_.State -eq 'Enabled' -and $_.FeatureName -in 'Recall', 'WorkFolders-Client', 'Printing-XPSServices-Features', 'MicrosoftWindowsPowerShellV2Root'
+    } | ForEach-Object FeatureName)
+    if ($feats.Count -gt 0) {
+      Say "Turning off $($feats -join ', ')"
+      $fArgs = @('/English', "/Image:$root", '/Disable-Feature', '/NoRestart') + ($feats | ForEach-Object { "/FeatureName:$_" })
+      & dism.exe @fArgs | Out-Null
+      NeedDism 'Turning off optional features'
     }
-    foreach ($part in Get-WindowsOptionalFeature -Path $root | Where-Object {
-        $_.State -eq 'Enabled' -and $_.FeatureName -in 'Recall', 'WorkFolders-Client', 'Printing-XPSServices-Features', 'MicrosoftWindowsPowerShellV2Root' }) {
-      Say "Turning off $($part.FeatureName)"
-      Disable-WindowsOptionalFeature -Path $root -FeatureName $part.FeatureName -NoRestart | Out-Null
-    }
-    foreach ($part in Get-WindowsCapability -Path $root | Where-Object {
-        $_.State -eq 'Installed' -and $_.Name -match '^(App\.StepsRecorder|Browser\.InternetExplorer|MathRecognizer|Media\.WindowsMediaPlayer|Microsoft\.Windows\.WordPad)~' }) {
-      Say "Removing $(($part.Name -split '~')[0])"
-      Remove-WindowsCapability -Path $root -Name $part.Name | Out-Null
+    # Batch all capability removals into a single DISM transaction.
+    $caps = @(Get-WindowsCapability -Path $root | Where-Object {
+      $_.State -eq 'Installed' -and $_.Name -match '^(App\.StepsRecorder|Browser\.InternetExplorer|MathRecognizer|Media\.WindowsMediaPlayer|Microsoft\.Windows\.WordPad)~'
+    } | ForEach-Object Name)
+    if ($caps.Count -gt 0) {
+      $short = $caps | ForEach-Object { ($_ -split '~')[0] }
+      Say "Removing $($short -join ', ')"
+      $cArgs = @('/English', "/Image:$root", '/Remove-Capability') + ($caps | ForEach-Object { "/CapabilityName:$_" })
+      & dism.exe @cArgs | Out-Null
+      NeedDism 'Removing capabilities'
     }
     Say 'Cleaning up old Windows files'
     dism.exe /English "/Image:$root" /Cleanup-Image /StartComponentCleanup /ResetBase | Out-Null
-    Need 'Cleaning up old Windows files'
+    NeedDism 'Cleaning up old Windows files'
   }
   if ($Drivers) {
     Say "Adding this PC's drivers"
@@ -159,6 +177,24 @@ function FromIso([scriptblock]$body) {
   }
 }
 
+function Oscdimg {
+  $want = '2000160B2C5044691B2F9A0AC308E5207F273D4880A572457AF16D05886BA861'
+  New-Item -ItemType Directory -Force $toolsDir | Out-Null
+  $tool = Join-Path $toolsDir 'oscdimg.exe'
+  if ((Test-Path $tool) -and (Get-FileHash $tool -Algorithm SHA256).Hash -eq $want) {
+    return $tool
+  }
+  # Microsoft doesn't sign this copy, so only this exact file may run.
+  Say "Getting Microsoft's ISO tool"
+  curl.exe -fsSL --proto '=https' -o $tool 'https://msdl.microsoft.com/download/symbols/oscdimg.exe/688CABB065000/oscdimg.exe'
+  Need "Downloading Microsoft's ISO tool"
+  if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne $want) {
+    Remove-Item $tool -Force -ErrorAction SilentlyContinue
+    throw "The download of Microsoft's ISO tool was damaged. Try again."
+  }
+  $tool
+}
+
 function MakeIso {
   Room 25GB
   $files = Join-Path $big 'iso'
@@ -166,19 +202,12 @@ function MakeIso {
   $wim = Join-Path $files 'sources\install.wim'
   New-Item -ItemType Directory $files, $mount | Out-Null
 
-  # Microsoft doesn't sign this copy, so only this exact file may run.
-  Say "Getting Microsoft's ISO tool"
-  $tool = Join-Path $big 'oscdimg.exe'
-  curl.exe -fsSL --proto '=https' -o $tool 'https://msdl.microsoft.com/download/symbols/oscdimg.exe/688CABB065000/oscdimg.exe'
-  Need "Downloading Microsoft's ISO tool"
-  if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne '2000160B2C5044691B2F9A0AC308E5207F273D4880A572457AF16D05886BA861') {
-    throw "The download of Microsoft's ISO tool was damaged. Try again."
-  }
+  $tool = Oscdimg
 
   Say 'Copying Windows files'
   FromIso {
     param($from, $source, $pick)
-    robocopy "$from\" $files /E /XF install.wim install.esd /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    robocopy "$from\" $files /E /MT:16 /XF install.wim install.esd /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw 'Copying from the ISO failed.' }
     Say "Unpacking $($pick.ImageName)"
     Export-WindowsImage -SourceImagePath $source -SourceIndex $pick.ImageIndex -DestinationImagePath $wim -CheckIntegrity | Out-Null

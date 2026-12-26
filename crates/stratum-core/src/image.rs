@@ -2,6 +2,7 @@
 //! this PC. The starting point is always an ISO from Microsoft, and only steps Microsoft supports are
 //! used, so updates keep working.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ impl Image {
             return Some("Windows doesn't allow that account name".into());
         }
         let taken = ["administrator", "guest", "defaultaccount", "system", "wdagutilityaccount"];
-        if taken.contains(&name.to_ascii_lowercase().as_str()) {
+        if taken.iter().any(|t| name.eq_ignore_ascii_case(t)) {
             return Some("Windows already uses that account name".into());
         }
         if let Some(id) = self.rules.iter().find(|id| rule(id).is_none()) {
@@ -58,18 +59,38 @@ impl Image {
 
     /// The answer file that finishes Setup and applies the chosen rules at the first sign-in.
     pub fn answers(&self) -> String {
+        let tmpl = include_str!("unattend.xml");
         let old = if self.old_pc && self.out.is_some() { include_str!("oldpc.xml") } else { "" };
-        include_str!("unattend.xml").replace("{oldpc}", old).replace("{account}", &escape(self.account.trim()))
+        let acct = escape(self.account.trim());
+        let mut out = String::with_capacity(tmpl.len() + old.len() + acct.len());
+        if let Some((a, rest)) = tmpl.split_once("{oldpc}") {
+            out.push_str(a);
+            out.push_str(old);
+            if let Some((b, c)) = rest.split_once("{account}") {
+                out.push_str(b);
+                out.push_str(&acct);
+                out.push_str(c);
+                return out;
+            }
+            out.push_str(rest);
+            return out;
+        }
+        tmpl.replace("{oldpc}", old).replace("{account}", &acct)
     }
 
     /// Apps the chosen rules remove. In an image they are left out altogether.
     pub fn apps(&self) -> Vec<&'static str> {
-        self.rules
-            .iter()
-            .filter_map(|id| rule(id))
-            .flat_map(|r| &r.actions)
-            .filter_map(|a| if let Action::RemoveApp { name } = a { Some(name.as_str()) } else { None })
-            .collect()
+        let mut out = Vec::new();
+        for id in &self.rules {
+            if let Some(r) = rule(id) {
+                for a in r.actions {
+                    if let Action::RemoveApp { name } = *a {
+                        out.push(name);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Makes the ISO or the second Windows, and reports each step as it starts.
@@ -186,8 +207,11 @@ pub fn pick(_what: &str, kind: &str) -> Option<PathBuf> {
 
 /// The newest Windows ISO in Downloads.
 pub fn newest_iso() -> Option<PathBuf> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    let files = std::fs::read_dir(PathBuf::from(home).join("Downloads")).ok()?.flatten();
+    #[cfg(windows)]
+    let dir = crate::win::downloads_dir()?;
+    #[cfg(not(windows))]
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Downloads");
+    let files = std::fs::read_dir(dir).ok()?.flatten();
     files
         .filter(|f| {
             let name = f.file_name().to_string_lossy().to_ascii_lowercase();
@@ -198,8 +222,21 @@ pub fn newest_iso() -> Option<PathBuf> {
         .map(|f| f.path())
 }
 
-pub fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+pub fn escape(text: &str) -> Cow<'_, str> {
+    if !text.as_bytes().iter().any(|&b| matches!(b, b'&' | b'<' | b'>' | b'"')) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    Cow::Owned(out)
 }
 
 #[cfg(test)]
@@ -217,7 +254,7 @@ mod tests {
             drivers: true,
             lean: true,
             old_pc: true,
-            rules: rules().iter().map(|r| r.id.clone()).collect(),
+            rules: rules().iter().map(|r| r.id.into()).collect(),
         }
     }
 

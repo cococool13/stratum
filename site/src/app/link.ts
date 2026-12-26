@@ -1,6 +1,5 @@
 /** The line between this page and the program behind it. The website puts an example there instead. */
-import { useSyncExternalStore } from "react";
-import { direction, watchDirection } from "../direction";
+import { direction, useStore, useStoreSelected, watchDirection } from "../direction";
 
 export type Line = [setting: string, from: string, to: string];
 export type Row = {
@@ -104,6 +103,7 @@ export type State = {
 };
 
 let state: State = { busy: {}, got: {}, wrong: {}, failed: {}, waiting: {}, closing: false };
+let rowById = new Map<string, Row>();
 const heard = new Set<() => void>();
 let post: (job: Job) => void = () => {};
 
@@ -113,9 +113,16 @@ function set(next: Partial<State>) {
 }
 const subscribe = (f: () => void) => {
   heard.add(f);
-  return () => heard.delete(f);
+  return () => {
+    heard.delete(f);
+  };
 };
-export const useStratum = () => useSyncExternalStore(subscribe, () => state);
+const snapshot = () => state;
+export function useStratum(): State;
+export function useStratum<S>(select: (s: State) => S): S;
+export function useStratum<S>(select?: (s: State) => S) {
+  return select ? useStoreSelected(subscribe, snapshot, select) : useStore(subscribe, snapshot);
+}
 
 const NAMES: Partial<Record<Job["do"], Name>> = {
   change: "change", test: "test", listen: "listen", gpu_find: "gpu_find", gpu_install: "gpu", gpu_undo: "gpu",
@@ -124,6 +131,7 @@ const NAMES: Partial<Record<Job["do"], Name>> = {
 };
 
 const without = <T extends object>(from: T, key: PropertyKey) => {
+  if (!(key in from)) return from;
   const { [key as keyof T]: _, ...rest } = from;
   return rest as T;
 };
@@ -145,11 +153,12 @@ export function make(rows: Row[], on: boolean) {
 function take(n: News) {
   switch (n.news) {
     case "look":
+      rowById = new Map(n.look.rows.map((r) => [r.id, r]));
       return set({ look: n.look, wrong: without(state.wrong, "look") });
     case "step":
       return set({ busy: { ...state.busy, [n.job]: { text: n.text, at: n.at } } });
     case "switched": {
-      const row = state.look?.rows.find((r) => r.id === n.rule);
+      const row = rowById.get(n.rule);
       const waiting = { ...state.waiting };
       // Switching the same thing twice before a restart leaves nothing to restart for.
       if (row && !n.why && (row.takes === "restart" || row.takes === "sign_in")) {
@@ -173,10 +182,16 @@ function take(n: News) {
 
 // Changes can land faster than anyone can read, so each one gets a moment on screen.
 const queue: News[] = [];
+let qHead = 0;
 let ticking = false;
 function tick() {
-  const next = queue.shift();
-  if (!next) return void (ticking = false);
+  if (qHead >= queue.length) {
+    queue.length = 0;
+    qHead = 0;
+    ticking = false;
+    return;
+  }
+  const next = queue[qHead++];
   take(next);
   if (next.news === "switched" && state.run) setTimeout(tick, 120);
   else tick();
@@ -189,14 +204,17 @@ export function hear(news: News) {
   }
 }
 
+let unwatchColors: (() => void) | undefined;
+
 /** Connects the page. `send` gets every job from here on. */
 export function connect(send: (job: Job) => void) {
+  unwatchColors?.();
   post = send;
   const colors = () => {
     const [back, text] = [direction().tokens.bg, direction().tokens.fg].map((c) => parseInt(c.slice(1), 16));
     post({ do: "colors", back, text });
   };
   colors();
-  watchDirection(colors);
+  unwatchColors = watchDirection(colors);
   post({ do: "hello" });
 }

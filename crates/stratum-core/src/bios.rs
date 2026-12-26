@@ -4,13 +4,14 @@
 //! Boards with an AMI BIOS can be changed with AMI's own tool, SCEWIN. It isn't ours to share, but
 //! MSI Center installs it. It writes every setting to a text file and reads changes back from one.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::ledger::home;
 use crate::pc::Pc;
+use crate::time::Timestamp;
 
 /// A setting people have to look for themselves, and where board makers put it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -86,7 +87,7 @@ pub struct Question {
     /// The chosen option's code.
     pub now: String,
     #[serde(skip)]
-    lines: std::ops::Range<usize>,
+    span: std::ops::Range<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,6 +103,7 @@ impl Question {
 }
 
 /// `[01]Enabled` with an optional star in front: whether it's chosen, the code and the label.
+#[inline]
 fn option(line: &str) -> Option<(bool, &str, &str)> {
     let body = line.trim_start();
     let body = match body.strip_prefix("Options") {
@@ -110,35 +112,116 @@ fn option(line: &str) -> Option<(bool, &str, &str)> {
     };
     let (star, body) = body.strip_prefix('*').map_or((false, body), |b| (true, b));
     let (code, label) = body.strip_prefix('[')?.split_once(']')?;
-    Some((star, code, label.split("//").next().unwrap_or_default().trim()))
+    let label = match label.find("//") {
+        Some(pos) => label[..pos].trim(),
+        None => label.trim(),
+    };
+    Some((star, code, label))
 }
 
-/// Every setting with a list of options. Numbers and text fields are left alone.
-fn parse(script: &str) -> Vec<Question> {
-    let lines: Vec<&str> = script.lines().collect();
-    let starts: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].starts_with("Setup Question")).collect();
-    let mut out = Vec::new();
-    for (n, &start) in starts.iter().enumerate() {
-        let end = starts.get(n + 1).copied().unwrap_or(lines.len());
-        let block = &lines[start..end];
-        let field = |name: &str| {
-            let line = block.iter().find(|l| l.starts_with(name))?;
-            Some(line.split_once('=')?.1.split("//").next()?.trim())
-        };
-        let mut options = Vec::new();
-        let mut now = None;
-        for (star, code, label) in block.iter().filter(|l| !l.starts_with("BIOS Default")).filter_map(|l| option(l)) {
-            options.push(Choice { code: code.into(), label: label.into() });
-            if star {
-                now = Some(code.to_string());
+#[inline]
+fn field_val(line: &str) -> Option<&str> {
+    let (_, rhs) = line.split_once('=')?;
+    let rhs = match rhs.find("//") {
+        Some(pos) => &rhs[..pos],
+        None => rhs,
+    };
+    Some(rhs.trim())
+}
+
+/// Single-pass parser for every setting with a list of options. Numbers and text fields are left alone.
+/// Records exact byte spans in `script` so [`script()`] never has to rescan or collect all lines.
+pub fn parse(script: &str) -> Vec<Question> {
+    let mut out = Vec::with_capacity(script.len() / 256);
+    let mut in_block = false;
+    let mut start = 0usize;
+    let mut name: Option<&str> = None;
+    let mut help: &str = "";
+    let mut token: &str = "";
+    let mut offset: &str = "";
+    let mut options: Vec<Choice> = Vec::new();
+    let mut now: Option<String> = None;
+
+    let flush = |out: &mut Vec<Question>,
+                 name: &mut Option<&str>,
+                 help: &mut &str,
+                 token: &mut &str,
+                 offset: &mut &str,
+                 options: &mut Vec<Choice>,
+                 now: &mut Option<String>,
+                 start: usize,
+                 end: usize| {
+        if let (Some(n), Some(cur)) = (name.take(), now.take()) {
+            let mut key = String::with_capacity(n.len() + token.len() + offset.len() + 2);
+            key.push_str(n);
+            key.push('|');
+            key.push_str(token);
+            key.push('|');
+            key.push_str(offset);
+            out.push(Question {
+                key,
+                name: n.into(),
+                help: (*help).into(),
+                options: std::mem::take(options),
+                now: cur,
+                span: start..end,
+            });
+        } else {
+            options.clear();
+        }
+        *help = "";
+        *token = "";
+        *offset = "";
+    };
+
+    let bytes = script.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let line_start = pos;
+        let nl = bytes[pos..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |d| pos + d);
+        let line_end = if nl > pos && bytes[nl - 1] == b'\r' { nl - 1 } else { nl };
+        let line = &script[line_start..line_end];
+        let next_pos = if nl < bytes.len() { nl + 1 } else { bytes.len() };
+
+        if line.starts_with("Setup Question") {
+            if in_block {
+                flush(&mut out, &mut name, &mut help, &mut token, &mut offset, &mut options, &mut now, start, line_start);
+            }
+            in_block = true;
+            start = line_start;
+            name = field_val(line);
+        } else if in_block {
+            if line.starts_with("Help String") {
+                if help.is_empty()
+                    && let Some(v) = field_val(line)
+                {
+                    help = v;
+                }
+            } else if line.starts_with("Token") {
+                if token.is_empty()
+                    && let Some(v) = field_val(line)
+                {
+                    token = v;
+                }
+            } else if line.starts_with("Offset") {
+                if offset.is_empty()
+                    && let Some(v) = field_val(line)
+                {
+                    offset = v;
+                }
+            } else if !line.starts_with("BIOS Default")
+                && let Some((star, code, label)) = option(line)
+            {
+                options.push(Choice { code: code.into(), label: label.into() });
+                if star {
+                    now = Some(code.into());
+                }
             }
         }
-        let (Some(name), Some(now)) = (field("Setup Question"), now) else {
-            continue;
-        };
-        let key = format!("{name}|{}|{}", field("Token").unwrap_or_default(), field("Offset").unwrap_or_default());
-        let help = field("Help String").unwrap_or_default();
-        out.push(Question { key, name: name.into(), help: help.into(), options, now, lines: start..end });
+        pos = next_pos;
+    }
+    if in_block {
+        flush(&mut out, &mut name, &mut help, &mut token, &mut offset, &mut options, &mut now, start, bytes.len());
     }
     out
 }
@@ -150,27 +233,76 @@ pub struct Edit {
     pub code: String,
 }
 
-/// A script with only the settings that change, so nothing else can be written by accident.
-fn script(all: &str, questions: &[Question], edits: &[Edit]) -> Result<String, String> {
-    let lines: Vec<&str> = all.lines().collect();
-    let first = lines.iter().position(|l| l.starts_with("Setup Question")).unwrap_or(0);
-    let mut out: Vec<String> = lines[..first].iter().map(|l| (*l).to_string()).collect();
-    for e in edits {
-        let q = questions
-            .iter()
-            .find(|q| q.key == e.key && q.options.iter().any(|o| o.code == e.code))
-            .ok_or("This BIOS no longer offers that option")?;
-        for line in &lines[q.lines.clone()] {
-            out.push(match option(line) {
-                Some((_, code, _)) if !line.starts_with("BIOS Default") => {
-                    let plain = line.replacen("*[", "[", 1);
-                    if code == e.code { plain.replacen('[', "*[", 1) } else { plain }
-                }
-                _ => (*line).to_string(),
-            });
+/// Byte offset of the first line starting with `"Setup Question"` (never copies skipped numeric/text
+/// `Setup Question` blocks into the header of a change script).
+fn first_question_offset(all: &str) -> usize {
+    let bytes = all.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        if all[pos..].starts_with("Setup Question") {
+            return pos;
+        }
+        match bytes[pos..].iter().position(|&b| b == b'\n') {
+            Some(d) => pos += d + 1,
+            None => break,
         }
     }
-    Ok(out.join("\r\n") + "\r\n")
+    0
+}
+
+/// A script with only the settings that change, so nothing else can be written by accident.
+/// Slices `all` directly via each [`Question`]'s byte span with zero full-file line collection.
+pub fn script(all: &str, questions: &[Question], edits: &[Edit]) -> Result<String, String> {
+    let header_end = first_question_offset(all);
+    // Avoid allocating a 1,000-entry HashMap for typical 1–8 BIOS edits; preserve first-match order.
+    let by_key: Option<HashMap<&str, &Question>> = if edits.len() > 8 {
+        let mut m = HashMap::with_capacity(questions.len());
+        for q in questions {
+            m.entry(q.key.as_str()).or_insert(q);
+        }
+        Some(m)
+    } else {
+        None
+    };
+    let mut out = String::with_capacity(header_end + 64 + edits.len() * 320);
+    for l in all[..header_end].lines() {
+        out.push_str(l);
+        out.push_str("\r\n");
+    }
+    for e in edits {
+        let found = match &by_key {
+            Some(m) => m.get(e.key.as_str()).copied(),
+            None => questions.iter().find(|q| q.key == e.key),
+        };
+        let q = found
+            .filter(|q| q.options.iter().any(|o| o.code == e.code))
+            .ok_or("This BIOS no longer offers that option")?;
+        for line in all[q.span.clone()].lines() {
+            match option(line) {
+                Some((_, code, _)) if !line.starts_with("BIOS Default") => {
+                    if let Some(pos) = line.find("*[") {
+                        if code == e.code {
+                            out.push_str(line);
+                        } else {
+                            out.push_str(&line[..pos]);
+                            out.push_str(&line[pos + 1..]);
+                        }
+                    } else if code == e.code
+                        && let Some(pos) = line.find('[')
+                    {
+                        out.push_str(&line[..pos]);
+                        out.push('*');
+                        out.push_str(&line[pos..]);
+                    } else {
+                        out.push_str(line);
+                    }
+                }
+                _ => out.push_str(line),
+            }
+            out.push_str("\r\n");
+        }
+    }
+    Ok(out)
 }
 
 /// A change worth making, whatever the board calls it.
@@ -246,27 +378,64 @@ pub struct Advice {
     pub edits: Vec<Edit>,
 }
 
-fn advise(questions: &[Question]) -> Vec<Advice> {
-    let mut out = Vec::new();
-    for k in KNOBS {
-        let mut found = false;
-        let mut edits = Vec::new();
-        for (names, wants) in k.sets {
-            for q in questions.iter().filter(|q| names.iter().any(|n| q.name.eq_ignore_ascii_case(n))) {
-                let codes: Vec<&str> = wants
-                    .iter()
-                    .filter_map(|w| q.options.iter().find(|o| o.label.eq_ignore_ascii_case(w)))
-                    .map(|o| o.code.as_str())
-                    .collect();
-                let Some(best) = codes.first() else { continue };
-                found = true;
-                if !codes.contains(&q.now.as_str()) {
-                    edits.push(Edit { key: q.key.clone(), code: (*best).into() });
+/// O(Q) single-pass advice builder across all knobs, preserving exact `KNOBS -> sets` ordering
+/// (so e.g. `Above 4G Decoding` always precedes `Re-Size BAR Support` regardless of BIOS file order).
+pub fn advise(questions: &[Question]) -> Vec<Advice> {
+    // Bitmask of valid ASCII first-byte lowercase letters across all KNOBS names for O(1) rejection
+    // of 90%+ unrelated BIOS settings without scanning all knob name lists.
+    // Letters: a(Above), r(Re-Size/Resizable), x(XHCI), n(Native), p(PCI/Power), m(Memory), g(Global), c(CPU), i(Intel).
+    const FIRST_MASK: u32 = 1u32
+        | (1 << (b'r' - b'a'))
+        | (1 << (b'x' - b'a'))
+        | (1 << (b'n' - b'a'))
+        | (1 << (b'p' - b'a'))
+        | (1 << (b'm' - b'a'))
+        | (1 << (b'g' - b'a'))
+        | (1 << (b'c' - b'a'))
+        | (1 << (b'i' - b'a'));
+
+    let mut found = [false; KNOBS.len()];
+    let mut set_edits: [Vec<Vec<Edit>>; KNOBS.len()] =
+        std::array::from_fn(|ki| vec![Vec::new(); KNOBS[ki].sets.len()]);
+
+    for q in questions {
+        let Some(&b0) = q.name.as_bytes().first() else { continue };
+        let lc = b0.to_ascii_lowercase();
+        if !lc.is_ascii_lowercase() || (FIRST_MASK & (1u32 << (lc - b'a'))) == 0 {
+            continue;
+        }
+        for (ki, k) in KNOBS.iter().enumerate() {
+            for (si, (names, wants)) in k.sets.iter().enumerate() {
+                if !names.iter().any(|n| q.name.eq_ignore_ascii_case(n)) {
+                    continue;
+                }
+                let mut best: Option<&str> = None;
+                let mut already = false;
+                for w in *wants {
+                    if let Some(opt) = q.options.iter().find(|o| o.label.eq_ignore_ascii_case(w)) {
+                        if best.is_none() {
+                            best = Some(opt.code.as_str());
+                        }
+                        if opt.code == q.now {
+                            already = true;
+                        }
+                    }
+                }
+                if let Some(code) = best {
+                    found[ki] = true;
+                    if !already {
+                        set_edits[ki][si].push(Edit { key: q.key.clone(), code: code.into() });
+                    }
                 }
             }
         }
-        if found {
+    }
+
+    let mut out = Vec::with_capacity(KNOBS.len());
+    for (ki, k) in KNOBS.iter().enumerate() {
+        if found[ki] {
             let Knob { id, title, why, cost, recommended, .. } = *k;
+            let edits = set_edits[ki].iter_mut().flat_map(std::mem::take).collect();
             out.push(Advice { id, title, why, cost, recommended, edits });
         }
     }
@@ -276,7 +445,7 @@ fn advise(questions: &[Question]) -> Vec<Advice> {
 /// A setting Stratum changed, and the option to go back to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changed {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub name: String,
     pub before: String,
     pub after: String,
@@ -319,8 +488,16 @@ fn look(tool: &mut dyn Tool) -> Result<(String, Vec<Question>), String> {
 fn write(tool: &mut dyn Tool, edits: &[Edit], step: &mut dyn FnMut(&str)) -> Result<Vec<Changed>, String> {
     step("Reading the BIOS");
     let (all, before) = look(tool)?;
-    let edits: Vec<Edit> =
-        edits.iter().filter(|e| !before.iter().any(|q| q.key == e.key && q.now == e.code)).cloned().collect();
+    // Preserve first-match precedence consistently with `script()`.
+    let mut before_map: HashMap<&str, &Question> = HashMap::with_capacity(before.len());
+    for q in &before {
+        before_map.entry(q.key.as_str()).or_insert(q);
+    }
+    let edits: Vec<Edit> = edits
+        .iter()
+        .filter(|e| !before_map.get(e.key.as_str()).is_some_and(|q| q.now == e.code))
+        .cloned()
+        .collect();
     if edits.is_empty() {
         return Ok(Vec::new());
     }
@@ -328,21 +505,24 @@ fn write(tool: &mut dyn Tool, edits: &[Edit], step: &mut dyn FnMut(&str)) -> Res
     step("Saving a full copy of the settings");
     let copies = record().with_file_name("bios");
     std::fs::create_dir_all(&copies).map_err(|e| e.to_string())?;
-    let name = format!("{}.txt", Utc::now().format("%Y-%m-%d-%H%M%S"));
+    let name = format!("{}.txt", Timestamp::now().format_file_stamp());
     std::fs::write(copies.join(name), &all).map_err(|e| e.to_string())?;
     step("Writing to the BIOS");
     let said = tool.import(&script);
     step("Reading it back");
     let (_, after) = look(tool)?;
+    let mut after_map: HashMap<&str, &Question> = HashMap::with_capacity(after.len());
+    for q in &after {
+        after_map.entry(q.key.as_str()).or_insert(q);
+    }
     let mut done = Vec::new();
     for e in &edits {
-        let find = |all: &[Question]| all.iter().find(|q| q.key == e.key).cloned();
-        let (Some(old), Some(new)) = (find(&before), find(&after)) else {
+        let (Some(old), Some(new)) = (before_map.get(e.key.as_str()), after_map.get(e.key.as_str())) else {
             continue;
         };
         if new.now == e.code {
             done.push(Changed {
-                at: Utc::now(),
+                at: Timestamp::now(),
                 name: old.name.clone(),
                 before: old.label(&old.now).into(),
                 after: new.label(&new.now).into(),
@@ -362,7 +542,7 @@ fn save(all: &[Changed]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let text = serde_json::to_vec_pretty(all).map_err(|e| e.to_string())?;
+    let text = serde_json::to_vec(all).map_err(|e| e.to_string())?;
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
@@ -417,7 +597,7 @@ pub fn blocked(pc: &Pc) -> Option<String> {
 #[cfg(windows)]
 mod real {
     use super::{Path, PathBuf, Pc, Tool, blocked, home};
-    use crate::win::{command, output, powershell_with};
+    use crate::win::{output, powershell_with, service_running, stop_and_delete_service};
 
     const DRIVERS: [&str; 2] = ["amifldrv64", "amigendrv64"];
 
@@ -454,7 +634,7 @@ mod real {
             return Err("Reading the BIOS needs administrator rights".into());
         }
         for (service, name) in [("vgk", "Valorant's anti-cheat"), ("FACEIT", "FACEIT's anti-cheat")] {
-            if output("sc.exe", &["query", service]).is_ok_and(|t| t.contains("RUNNING")) {
+            if service_running(service) {
                 return Err(format!(
                     "{name} is running and treats BIOS tools as cheats. Close it first, then restart before you play"
                 ));
@@ -468,16 +648,21 @@ mod real {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = dir.join("SCEWIN_64.exe");
         std::fs::copy(&from, &exe).map_err(|e| format!("{}: {e}", from.display()))?;
+        let mut paths = Vec::with_capacity(DRIVERS.len());
         for d in DRIVERS {
             let name = format!("{d}.sys");
             let to = dir.join(&name);
             if std::fs::copy(from.with_file_name(&name), &to).is_err() {
                 return Err(format!("{name} has to be in the same folder as SCEWIN_64.exe"));
             }
-            let check = "$s = Get-AuthenticodeSignature -LiteralPath $env:STRATUM_PATH; \"$($s.Status) $($s.SignerCertificate.Subject)\"";
-            let said = powershell_with(check, &[("STRATUM_PATH", &to.display().to_string())])?;
-            if !said.starts_with("Valid ")
-                || !(said.contains("American Megatrends") || said.contains("Microsoft Windows"))
+            paths.push((name, to.display().to_string()));
+        }
+        // Check both driver signatures in a single PowerShell call instead of spawning two.
+        let check = "foreach ($p in $env:STRATUM_P0, $env:STRATUM_P1) { $s = Get-AuthenticodeSignature -LiteralPath $p; \"$($s.Status) $($s.SignerCertificate.Subject)\" }";
+        let said = powershell_with(check, &[("STRATUM_P0", &paths[0].1), ("STRATUM_P1", &paths[1].1)])?;
+        for ((name, _), line) in paths.iter().zip(said.lines().chain(std::iter::repeat(""))) {
+            if !line.starts_with("Valid ")
+                || !(line.contains("American Megatrends") || line.contains("Microsoft Windows"))
             {
                 return Err(format!("{name} isn't signed by AMI, so Stratum won't load it"));
             }
@@ -550,9 +735,7 @@ mod real {
         /// Anti-cheats refuse to start while these drivers are around.
         fn drop(&mut self) {
             for d in DRIVERS {
-                for verb in ["stop", "delete"] {
-                    let _ = command("sc.exe").args([verb, d]).output();
-                }
+                stop_and_delete_service(d);
             }
             if let Some(dir) = self.exe.parent() {
                 let _ = std::fs::remove_dir_all(dir);
@@ -619,11 +802,14 @@ mod fake {
             for q in parse(change) {
                 let now = parse(&self.nvram);
                 let old = now.iter().find(|o| o.key == q.key).ok_or("unmatched question")?;
-                let lines: Vec<&str> = self.nvram.lines().collect();
                 let block = script(&self.nvram, &now, &[Edit { key: q.key, code: q.now }])?;
-                let header = lines.iter().position(|l| l.starts_with("Setup Question")).unwrap_or(0);
-                let block: Vec<&str> = block.lines().skip(header).collect();
-                self.nvram = [&lines[..old.lines.start], &block[..], &lines[old.lines.end..]].concat().join("\n");
+                let header = block.find("Setup Question").unwrap_or(0);
+                let replaced: String = block[header..].lines().map(|l| format!("{l}\n")).collect();
+                let mut next = String::with_capacity(self.nvram.len() + 32);
+                next.push_str(&self.nvram[..old.span.start]);
+                next.push_str(&replaced);
+                next.push_str(&self.nvram[old.span.end..]);
+                self.nvram = next;
             }
             Ok(())
         }
@@ -690,5 +876,29 @@ mod tests {
         assert!(blocked(&pc).is_some());
         assert!(Place::Rebar.path("ASUSTeK COMPUTER INC.").contains("ReSize BAR"));
         assert!(!Place::Rebar.path("Dell Inc.").contains("board"));
+    }
+
+    #[test]
+    fn script_never_copies_skipped_numeric_setup_questions_before_first_option() {
+        let nvram = concat!(
+            "// Script File Name : nvram.txt\n",
+            "HIICrc32= 1D2C3B4A\n\n",
+            "Setup Question\t= Fan Temp Threshold\n",
+            "Token\t=01\n",
+            "Offset\t=05\n",
+            "Value\t=<45>\n\n",
+            "Setup Question\t= Above 4G Decoding\n",
+            "Token\t=5F\n",
+            "Offset\t=1A\n",
+            "BIOS Default\t=[01]Enabled\n",
+            "Options\t=*[00]Disabled\n",
+            "         [01]Enabled\n",
+        );
+        let qs = parse(nvram);
+        assert_eq!(qs.len(), 1);
+        let out = script(nvram, &qs, &[Edit { key: qs[0].key.clone(), code: "01".into() }]).unwrap();
+        assert!(out.contains("HIICrc32= 1D2C3B4A"));
+        assert!(!out.contains("Fan Temp Threshold"), "skipped numeric question leaked into BIOS script: {out}");
+        assert_eq!(out.matches("Setup Question").count(), 1);
     }
 }

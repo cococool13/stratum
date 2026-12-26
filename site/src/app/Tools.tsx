@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { ask, useStratum, type Edit, type Look } from "./link";
 import { Button, count, Fold, Out, Pick, Progress, short, Switch, Wrong } from "./ui";
 
 export type Tool = "stutter" | "gpu" | "bios" | "windows" | "focus";
-const TOOLS: Record<Tool, [title: string, about: string, view: (p: { look: Look }) => ReactNode]> = {
+const TOOLS: Record<Tool, [title: string, about: string, view: (p: { look: Look }) => ComponentChildren]> = {
   stutter: ["Stutter finder", "Names the driver that holds up your processor. That's what causes most stutter and crackling sound.", Stutter],
   gpu: ["Graphics driver", "Puts in the driver alone, without the apps and tracking that come with it.", Gpu],
   bios: ["BIOS", "Changes the settings below Windows without leaving Windows.", Bios],
@@ -46,7 +47,7 @@ function Stutter() {
     <>
       {heard && (
         <>
-          <h2 role="status">
+          <h2 aria-live="polite" aria-atomic="true">
             {slow ? `${slow.about || slow.name} held up the processor for ${(slow.worst / 1000).toFixed(1)} ms` : busy ? "Nothing slow so far" : "Nothing here causes stutter"}
           </h2>
           {slow && <p>Get a newer driver for it from your board or device maker. If it's already new, try the one before it.</p>}
@@ -185,7 +186,7 @@ function Bios({ look }: { look: Look }) {
         );
       })}
       <Fold head={`Every BIOS setting (${bios.questions.length})`}>
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search BIOS settings" />
+        <input type="search" value={query} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Search" aria-label="Search BIOS settings" />
         {shown.slice(0, 60).map((o) => (
           <div key={o.key} className="check">
             <div><h3>{o.name}</h3>{o.help && <p>{o.help}</p>}</div>
@@ -270,7 +271,7 @@ function Custom({ look }: { look: Look }) {
           <dd>{iso ? file(iso) : <Out to={look.iso_page}>Download the ISO first</Out>} <Button kind="text" onClick={() => ask({ do: "pick", what: "Windows ISO", kind: "iso" })}>{iso ? "Change" : "I have it"}</Button></dd>
         </div>
         <div><dt>Edition</dt><dd><Pick label="Edition" value={edition} options={EDITIONS.map((e) => ({ value: e, label: e }))} onChange={setEdition} /></dd></div>
-        <div><dt><label htmlFor="account">Your account name</label></dt><dd><input id="account" value={account} maxLength={20} onChange={(e) => setAccount(e.target.value)} /></dd></div>
+        <div><dt><label htmlFor="account">Your account name</label></dt><dd><input id="account" value={account} maxLength={20} onInput={(e) => setAccount(e.currentTarget.value)} /></dd></div>
         <div><dt>Changes built in</dt><dd>{rules.length}</dd></div>
         <div><dt>Include this PC's drivers</dt><dd><Switch on={drivers} label="Include this PC's drivers" onChange={setDrivers} /></dd></div>
         <div><dt>Leave out OneDrive and old Windows tools</dt><dd><Switch on={lean} label="Leave out OneDrive and old Windows tools" onChange={setLean} /></dd></div>

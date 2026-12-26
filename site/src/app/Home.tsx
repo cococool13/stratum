@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ComponentChildren } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { useStore } from "../direction";
 import { Strata } from "../Strata";
 import { ask, make, useStratum, type Look, type Row, type State } from "./link";
 import type { Tool } from "./Tools";
@@ -9,10 +11,50 @@ const roughness = (i: number) => 0.55 + 0.45 * Math.abs(Math.sin(i * 12.9));
 
 type Go = { changes: (group: string) => void; tool: (tool: Tool) => void };
 
+function HomeStrata({
+  rough,
+  subscribe,
+  getPick,
+}: {
+  rough: number[];
+  subscribe: (f: () => void) => () => void;
+  getPick: () => number;
+}) {
+  const pick = useStore(subscribe, getPick);
+  return <Strata className="strata" rough={rough} pick={pick} />;
+}
+
 export function Home({ go }: { go: Go }) {
   const s = useStratum();
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set());
-  const [pick, setPick] = useState(-1);
+  // Isolate hover highlight outside Home's React/Preact state so hovering rules never re-renders Found.
+  const pickStore = useRef<{
+    val: number;
+    subs: Set<() => void>;
+    subscribe: (f: () => void) => () => void;
+    get: () => number;
+    set: (v: number) => void;
+  } | null>(null);
+  if (!pickStore.current) {
+    const subs = new Set<() => void>();
+    const store = {
+      val: -1,
+      subs,
+      subscribe: (f: () => void) => {
+        subs.add(f);
+        return () => {
+          subs.delete(f);
+        };
+      },
+      get: () => store.val,
+      set: (v: number) => {
+        if (store.val === v) return;
+        store.val = v;
+        subs.forEach((f) => f());
+      },
+    };
+    pickStore.current = store;
+  }
   const rows = s.look?.rows ?? [];
   const layers = rows.filter((r) => r.recommended && r.state !== "no");
   const right = (r: Row) => {
@@ -25,10 +67,10 @@ export function Home({ go }: { go: Go }) {
     <div className="home">
       <div className="words">
         <section key={s.look ? (s.busy.change && s.run ? "run" : "idle") : "wait"}>
-            {!s.look ? <Reading why={s.wrong.look} /> : s.busy.change && s.run ? <Running s={s} /> : <Found s={s} look={s.look} skip={skip} setSkip={setSkip} setPick={(id) => setPick(layers.findIndex((r) => r.id === id))} go={go} />}
+            {!s.look ? <Reading why={s.wrong.look} /> : s.busy.change && s.run ? <Running s={s} /> : <Found s={s} look={s.look} skip={skip} setSkip={setSkip} setPick={(id) => pickStore.current!.set(layers.findIndex((r) => r.id === id))} go={go} />}
         </section>
       </div>
-      <Strata className="strata" rough={rough} pick={pick} />
+      <HomeStrata rough={rough} subscribe={pickStore.current.subscribe} getPick={pickStore.current.get} />
     </div>
   );
 }
@@ -186,7 +228,7 @@ function Checkup({ s, look, go }: { s: State; look: Look; go: Go }) {
   );
 }
 
-function Check({ title, text, action, good }: { title: string; text?: string; action?: ReactNode; good?: boolean }) {
+function Check({ title, text, action, good }: { title: string; text?: string; action?: ComponentChildren; good?: boolean }) {
   return (
     <div className="check">
       <div>

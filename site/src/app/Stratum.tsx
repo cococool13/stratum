@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "preact/hooks";
 import { nextDirection, useDirection } from "../direction";
 import { Changes } from "./Changes";
 import { Home } from "./Home";
@@ -9,7 +9,8 @@ import "./app.css";
 const TABS = ["Home", "Changes", "Tools"] as const;
 
 export function Stratum() {
-  const { look, closing } = useStratum();
+  const look = useStratum((s) => s.look);
+  const closing = useStratum((s) => s.closing);
   const { label } = useDirection();
   const [tab, setTab] = useState<(typeof TABS)[number]>("Home");
   const [group, setGroup] = useState("games");

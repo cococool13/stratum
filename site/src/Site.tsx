@@ -1,5 +1,5 @@
-import { useState } from "react";
-import example from "./app/demo.json";
+import { useState } from "preact/hooks";
+import { myths, ruleCount } from "virtual:site-summary";
 import { useStratum } from "./app/link";
 import { Stratum } from "./app/Stratum";
 import { Strata } from "./Strata";
@@ -30,7 +30,8 @@ function Install() {
 
 /** The same layers as in the app below, so the page settles when the app does. */
 function Ground() {
-  const { look, run } = useStratum();
+  const look = useStratum((s) => s.look);
+  const run = useStratum((s) => s.run);
   const layers = look?.rows.filter((r) => r.recommended && r.state !== "no") ?? Array.from({ length: 24 }, () => null);
   const rough = layers.map((r, i) => {
     const on = r && (run?.done[r.id] === null ? run.on : r.state !== "off");
@@ -89,7 +90,7 @@ export function Site() {
           <p className="caption">This is the real app on an example PC. Go ahead and press the button.</p>
         </section>
         <section id="tools" className="wrap two">
-          <h2>{example.look.rows.length} changes, and six tools for the rest</h2>
+          <h2>{ruleCount} changes, and six tools for the rest</h2>
           <dl>
             {TOOLS.map(([name, text]) => (
               <div key={name}>
@@ -122,12 +123,12 @@ export function Site() {
           <h2>Tweaks Stratum leaves out</h2>
           <p className="lede">Guides keep repeating these. If your PC already has a harmful one, Stratum repairs it.</p>
           <ul className="myths">
-            {example.look.myths.map((m) => (
+            {myths.map((m) => (
               <li key={m.claim}>
                 <strong>{m.claim}</strong>
                 <span className="verdict">{m.verdict}</span>
                 <p>
-                  {m.truth} {"source" in m && <a href={m.source}>Source</a>}
+                  {m.truth} {m.source && <a href={m.source}>Source</a>}
                 </p>
               </li>
             ))}

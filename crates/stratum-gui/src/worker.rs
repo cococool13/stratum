@@ -9,11 +9,14 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::value::{RawValue, to_raw_value};
 use stratum_core::engine::Outcome;
 use stratum_core::image::{Image, Second, pick};
 use stratum_core::trial::{self, Answer};
-use stratum_core::{Engine, Host, Pc, REAL, bench, bios, drivers, focus, gpu, ledger, local_host, plan, presentmon};
+use stratum_core::{
+    Change, Engine, Host, Pc, REAL, bench, bios, catalog, drivers, focus, gpu, ledger, local_host, plan_one, plan_some,
+    presentmon,
+};
 
 use crate::view::{Look, look};
 
@@ -75,7 +78,7 @@ pub enum Job {
 #[serde(tag = "news", rename_all = "snake_case")]
 pub enum News {
     Look {
-        look: Box<Value>,
+        look: Box<RawValue>,
     },
     /// What a job is doing now, and how far along it is from 0 to 1 when that is known.
     Step {
@@ -92,7 +95,7 @@ pub enum News {
     /// A job's answer.
     Done {
         job: &'static str,
-        answer: Value,
+        answer: Box<RawValue>,
     },
     Failed {
         job: &'static str,
@@ -110,6 +113,7 @@ struct Worker {
     path: PathBuf,
     tell: Tell,
     stop: Arc<AtomicBool>,
+    initial_look: Option<Result<Box<RawValue>, String>>,
 }
 
 /// Starts the worker. Dropping every sender ends it.
@@ -136,7 +140,12 @@ pub fn start(tell: impl Fn(News) + Send + Sync + 'static) -> Sender<Job> {
         let host = local_host();
         let path = if REAL { ledger::default_path() } else { example_ledger() };
         let mut worker = match pc {
-            Ok(pc) => Worker { pc, host, path, tell: tell.clone(), stop },
+            Ok(pc) => {
+                let mut w = Worker { pc, host, path, tell: tell.clone(), stop, initial_look: None };
+                // Overlap the first 84-rule probe with WebView2 cold-start so `Job::Hello` answers in ~0 ms.
+                w.initial_look = Some(w.look().and_then(answer));
+                w
+            }
             Err(why) => {
                 for job in queue {
                     if matches!(job, Job::Close) {
@@ -177,18 +186,71 @@ fn example_ledger() -> PathBuf {
     dir.join(format!("{}.json", std::process::id()))
 }
 
-fn answer(value: impl Serialize) -> Result<Value, String> {
-    serde_json::to_value(value).map_err(|e| e.to_string())
+fn answer(value: impl Serialize) -> Result<Box<RawValue>, String> {
+    to_raw_value(&value).map_err(|e| e.to_string())
+}
+
+fn null_raw() -> Box<RawValue> {
+    // SAFETY: `"null"` is always valid JSON; `RawValue::from_string` cannot fail here.
+    RawValue::from_string("null".into()).unwrap_or_else(|_| unreachable!())
+}
+
+#[derive(Serialize)]
+struct PickAnswer<'a> {
+    kind: &'a str,
+    path: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct ImageAnswer<'a> {
+    out: &'a Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct FocusAnswer {
+    on: bool,
+    moved: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+struct ChangeAnswer {
+    failed: usize,
+}
+
+#[derive(Serialize)]
+struct TestAnswer<'a> {
+    rule: &'a str,
+    says: &'static str,
+    off: f64,
+    on: f64,
+    unit: &'static str,
+    luck: f64,
+    game: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DriverRow<'a> {
+    name: &'a str,
+    about: &'static str,
+    worst: f64,
+    slow: bool,
+}
+
+#[derive(Serialize)]
+struct ListenAnswer<'a> {
+    drivers: Vec<DriverRow<'a>>,
+    left: u16,
 }
 
 impl Worker {
     fn look(&mut self) -> Result<Look, String> {
+        self.host.refresh();
         look(&self.pc, self.host.as_mut(), &self.path)
     }
 
     fn refresh(&mut self) {
         let news = match self.look().and_then(answer) {
-            Ok(look) => News::Look { look: Box::new(look) },
+            Ok(look) => News::Look { look },
             Err(why) => News::Failed { job: "look", why },
         };
         (self.tell)(news);
@@ -196,7 +258,17 @@ impl Worker {
 
     fn run(&mut self, job: Job) {
         let name = match &job {
-            Job::Hello => return self.refresh(),
+            Job::Hello => {
+                if let Some(pre) = self.initial_look.take() {
+                    let news = match pre {
+                        Ok(look) => News::Look { look },
+                        Err(why) => News::Failed { job: "look", why },
+                    };
+                    (self.tell)(news);
+                    return;
+                }
+                return self.refresh();
+            }
             Job::Listen { seconds } => return self.listen(*seconds),
             Job::Stop | Job::Close => return,
             Job::Change { .. } => "change",
@@ -227,7 +299,7 @@ impl Worker {
         });
     }
 
-    fn work(&mut self, job: Job, name: &'static str) -> Result<Value, String> {
+    fn work(&mut self, job: Job, name: &'static str) -> Result<Box<RawValue>, String> {
         let tell = self.tell.clone();
         let mut step = |text: &str| tell(News::Step { job: name, text: text.into(), at: None });
         let pc = &self.pc;
@@ -240,38 +312,82 @@ impl Worker {
             Job::BiosRead { tool } => answer(bios::read(pc, tool.as_deref(), &mut step)?),
             Job::BiosChange { tool, edits } => answer(bios::change(pc, tool.as_deref(), &edits, &mut step)?),
             Job::BiosUndo { tool } => answer(bios::undo(pc, tool.as_deref(), &mut step)?),
-            Job::Pick { what, kind } => answer(json!({ "kind": kind, "path": pick(&what, &kind) })),
-            Job::Image { image } => image.build(&mut step).map(|()| json!({ "out": image.out })),
-            Job::SecondStart => second()?.start().map(|()| Value::Null),
-            Job::SecondReset => second()?.reset(&mut step).map(|()| Value::Null),
-            Job::SecondRemove => second()?.remove(&mut step).map(|()| Value::Null),
-            Job::Focus { on } => answer(json!({ "on": on, "moved": focus::set(pc, on)? })),
-            Job::Restart { bios: true } => bios::restart_into().map(|()| Value::Null),
-            Job::Restart { bios: false } => restart().map(|()| Value::Null),
-            Job::Hello | Job::Stop | Job::Close | Job::Listen { .. } => Ok(Value::Null),
+            Job::Pick { what, kind } => answer(PickAnswer { kind: &kind, path: pick(&what, &kind) }),
+            Job::Image { image } => image.build(&mut step).and_then(|()| answer(ImageAnswer { out: &image.out })),
+            Job::SecondStart => second()?.start().map(|()| null_raw()),
+            Job::SecondReset => second()?.reset(&mut step).map(|()| null_raw()),
+            Job::SecondRemove => second()?.remove(&mut step).map(|()| null_raw()),
+            Job::Focus { on } => answer(FocusAnswer { on, moved: focus::set(pc, on)? }),
+            Job::Restart { bios: true } => bios::restart_into().map(|()| null_raw()),
+            Job::Restart { bios: false } => restart().map(|()| null_raw()),
+            Job::Hello | Job::Stop | Job::Close | Job::Listen { .. } => Ok(null_raw()),
         }
     }
 
-    fn change(&mut self, on: &[String], off: &[String]) -> Result<Value, String> {
+    fn change(&mut self, on: &[String], off: &[String]) -> Result<Box<RawValue>, String> {
         let say = |e: std::io::Error| e.to_string();
-        let led = ledger::load(&self.path).map_err(say)?;
-        let todo = plan(&self.pc, self.host.as_ref(), &led);
-        let mut engine = Engine::new(self.host.as_mut(), self.path.clone());
-        let mut failed = 0;
-        for (rule, want) in off.iter().map(|r| (r, false)).chain(on.iter().map(|r| (r, true))) {
-            let outcomes = match todo.get(rule) {
-                Some(item) if want => vec![engine.apply(rule, item.changes()).map_err(say)?],
-                _ => engine.undo(Some(rule)).map_err(say)?.into_iter().map(|r| r.outcome).collect(),
-            };
-            let why = outcomes.into_iter().find_map(|o| if let Outcome::Failed { why } = o { Some(why) } else { None });
-            failed += usize::from(why.is_some());
-            (self.tell)(News::Switched { rule: rule.clone(), on: want, why });
+        let mut failed = 0usize;
+        if !off.is_empty() {
+            let mut engine = Engine::new(self.host.as_mut(), self.path.clone());
+            let led = engine.ledger().map_err(say)?;
+            let active_rules: std::collections::HashSet<&str> = led.active().map(|(_, e)| e.rule.as_str()).collect();
+            let all_active = !active_rules.is_empty() && active_rules.iter().all(|id| off.iter().any(|r| r == id));
+            let tell = self.tell.clone();
+            let mut emitted: std::collections::HashSet<String> = std::collections::HashSet::with_capacity(off.len());
+            let off_refs: Vec<&str> = off.iter().map(String::as_str).collect();
+            let selected = if all_active { None } else { Some(off_refs.as_slice()) };
+            engine
+                .undo_with(selected, |row| {
+                    let why = if let Outcome::Failed { why } = &row.outcome { Some(why.clone()) } else { None };
+                    failed += usize::from(why.is_some());
+                    emitted.insert(row.rule.clone());
+                    tell(News::Switched { rule: row.rule.clone(), on: false, why });
+                })
+                .map_err(say)?;
+            // Emit Switched for any requested off-rule that was already inactive.
+            for rule in off {
+                if !emitted.contains(rule) {
+                    (self.tell)(News::Switched { rule: rule.clone(), on: false, why: None });
+                }
+            }
         }
-        answer(json!({ "failed": failed }))
+        if !on.is_empty() {
+            let led = ledger::load(&self.path).map_err(say)?;
+            let mut selected = Vec::with_capacity(on.len());
+            for id in on {
+                if let Some(r) = catalog::rule(id) {
+                    selected.push(r);
+                } else {
+                    failed += 1;
+                    (self.tell)(News::Switched {
+                        rule: id.clone(),
+                        on: true,
+                        why: Some("There is no rule by that name".into()),
+                    });
+                }
+            }
+            if !selected.is_empty() {
+                let todo = plan_some(&selected, &self.pc, self.host.as_ref(), &led);
+                let mut batch: Vec<(&str, &[Change])> = Vec::with_capacity(todo.items.len());
+                for item in &todo.items {
+                    batch.push((item.rule.id, item.changes()));
+                }
+                let mut engine = Engine::new(self.host.as_mut(), self.path.clone());
+                let tell = self.tell.clone();
+                engine
+                    .apply_batch(&batch, |rule, outcome| {
+                        let why = if let Outcome::Failed { why } = outcome { Some(why.clone()) } else { None };
+                        failed += usize::from(why.is_some());
+                        tell(News::Switched { rule: rule.into(), on: true, why });
+                    })
+                    .map_err(say)?;
+            }
+        }
+        answer(ChangeAnswer { failed })
     }
 
     /// Measures the game that is open, or Windows itself when there is none.
-    fn test(&mut self, rule: &str) -> Result<Value, String> {
+    fn test(&mut self, rule: &str) -> Result<Box<RawValue>, String> {
         let game = presentmon::open_game(&self.pc);
         let length = Duration::from_secs(if game.is_some() { 30 } else { 5 });
         let stop = self.stop.clone();
@@ -294,19 +410,20 @@ impl Worker {
         };
         step(0);
         let led = ledger::load(&self.path).map_err(|e| e.to_string())?;
-        let todo = plan(&self.pc, self.host.as_ref(), &led);
-        let item = todo.get(rule).filter(|i| i.ready()).ok_or("It's already on. Switch it off first, then test it")?;
+        let rule_def = catalog::rule(rule).ok_or("There is no rule by that name")?;
+        let item = plan_one(rule_def, &self.pc, self.host.as_ref(), &led);
+        if !item.ready() {
+            return Err("It's already on. Switch it off first, then test it".into());
+        }
         let mut engine = Engine::new(self.host.as_mut(), self.path.clone());
-        let t = trial::run(&mut engine, item, &mut measure, &mut step).map_err(|e| e.to_string())?;
+        let t = trial::run(&mut engine, &item, &mut measure, &mut step).map_err(|e| e.to_string())?;
         let says = match t.answer {
             Answer::Better => "It helps on this PC, so it stays on.",
             Answer::Worse => "It makes this PC slower, so it's off again.",
             Answer::NoDifference => "No clear difference, so it's off again.",
         };
         let unit = if game.is_some() { "ms per frame, slowest 1%" } else { "µs to respond, slowest 1%" };
-        answer(
-            json!({ "rule": rule, "says": says, "off": t.off(), "on": t.on(), "unit": unit, "luck": t.p, "game": game }),
-        )
+        answer(TestAnswer { rule, says, off: t.off(), on: t.on(), unit, luck: t.p, game })
     }
 
     /// Listens on its own thread, because nothing else has to wait for it.
@@ -323,10 +440,12 @@ impl Worker {
                 let rows: Vec<_> = all
                     .iter()
                     .take(12)
-                    .map(|d| json!({ "name": d.name, "about": d.about(), "worst": d.worst_us, "slow": d.slow() }))
+                    .map(|d| DriverRow { name: &d.name, about: d.about(), worst: d.worst_us, slow: d.slow() })
                     .collect();
                 let left = seconds.saturating_sub(at + slice);
-                tell(News::Done { job: "listen", answer: json!({ "drivers": rows, "left": left }) });
+                if let Ok(ans) = answer(ListenAnswer { drivers: rows, left }) {
+                    tell(News::Done { job: "listen", answer: ans });
+                }
             }
         });
     }
@@ -371,7 +490,8 @@ mod tests {
 
     fn state(all: &[News], want: &str) -> Vec<String> {
         let look = all.iter().rev().find_map(|n| if let News::Look { look } = n { Some(look) } else { None }).unwrap();
-        let rows = look["rows"].as_array().unwrap();
+        let val: serde_json::Value = serde_json::from_str(look.get()).unwrap();
+        let rows = val["rows"].as_array().unwrap();
         rows.iter().filter(|r| r["state"] == want).map(|r| r["id"].as_str().unwrap().into()).collect()
     }
 
@@ -407,13 +527,13 @@ mod tests {
         let mut out = serde_json::Map::new();
         for n in until(&news, done("listen")) {
             match n {
-                News::Look { look } => drop(out.insert("look".into(), *look)),
-                News::Done { job, answer } => drop(out.insert(job.into(), answer)),
+                News::Look { look } => drop(out.insert("look".into(), serde_json::from_str(look.get()).unwrap())),
+                News::Done { job, answer } => drop(out.insert(job.into(), serde_json::from_str(answer.get()).unwrap())),
                 _ => {}
             }
         }
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/src/app/demo.json");
-        let now = serde_json::to_string(&Value::Object(out)).unwrap() + "\n";
+        let now = serde_json::to_string(&serde_json::Value::Object(out)).unwrap() + "\n";
         if std::env::var_os("UPDATE").is_some() {
             std::fs::write(&file, &now).unwrap();
         }

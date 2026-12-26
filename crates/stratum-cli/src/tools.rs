@@ -5,29 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use clap::{Args, Subcommand};
 use serde_json::json;
 use stratum_core::bios::{self, Edit, Question};
 use stratum_core::image::{self, DOWNLOAD, Image};
 use stratum_core::{Pc, bench as measure, catalog, focus as cores, gpu as driver};
 
 use crate::ink::Ink;
-use crate::{Answered, need_windows, print_json};
+use crate::{Answered, need_windows, need_windows_fast, print_json};
 
-#[derive(Subcommand)]
 pub enum Gpu {
     /// Install the driver from this file, or the newest one in Downloads
-    Install {
-        file: Option<PathBuf>,
-        /// Leave the maker's add-ons that are already installed
-        #[arg(long)]
-        keep_extras: bool,
-    },
+    Install { file: Option<PathBuf>, keep_extras: bool },
     /// Go back to the driver from before
     Undo,
 }
 
-#[derive(Subcommand)]
 pub enum Bios {
     /// List settings, or only those with this text in the name
     List { text: Option<String> },
@@ -39,27 +31,20 @@ pub enum Bios {
     Open,
 }
 
-#[derive(Args)]
 pub struct Custom {
     /// The Windows ISO you downloaded from Microsoft [default: the newest one in Downloads]
-    #[arg(long)]
-    iso: Option<PathBuf>,
-    #[arg(long, default_value = "Windows 11 Pro")]
-    edition: String,
+    pub iso: Option<PathBuf>,
+    pub edition: String,
     /// Name for the local account
-    #[arg(long, default_value = "Player")]
-    account: String,
+    pub account: String,
     /// Leave out this PC's drivers
-    #[arg(long)]
-    no_drivers: bool,
+    pub no_drivers: bool,
     /// Also leave out OneDrive, old tools and leftover update files
-    #[arg(long)]
-    lean: bool,
+    pub lean: bool,
     /// Rules to include instead of the recommended ones
-    rules: Vec<String>,
+    pub rules: Vec<String>,
 }
 
-#[derive(Subcommand)]
 pub enum Second {
     /// Make it from Microsoft's ISO
     Make(Custom),
@@ -216,7 +201,7 @@ fn choose(q: &[Question], name: &str, option: &str) -> Result<Edit, String> {
 
 pub fn bios(ink: &Ink, tool: Option<&Path>, what: Option<Bios>, json: bool) -> Answered {
     if let Some(Bios::Open) = what {
-        need_windows(&Pc::read()?)?;
+        need_windows_fast()?;
         return bios::restart_into().map(|()| true);
     }
     let pc = Pc::read()?;
@@ -309,7 +294,7 @@ pub fn image(ink: &Ink, custom: Custom, out: Option<PathBuf>, old_pc: bool) -> A
         return Err(format!("There is no file at {}. Download Windows from {DOWNLOAD}", iso.display()));
     }
     let rules = if rules.is_empty() {
-        catalog::rules().iter().filter(|r| r.recommended).map(|r| r.id.clone()).collect()
+        catalog::rules().iter().filter(|r| r.recommended).map(|r| r.id.into()).collect()
     } else {
         rules
     };
@@ -318,7 +303,7 @@ pub fn image(ink: &Ink, custom: Custom, out: Option<PathBuf>, old_pc: bool) -> A
     if let Some(why) = image.problem() {
         return Err(why);
     }
-    need_windows(&Pc::read()?)?;
+    need_windows_fast()?;
     image.build(&mut steps(ink))?;
     if second {
         println!("\n{}", ink.bold("Your second Windows is ready."));
@@ -334,7 +319,7 @@ pub fn second(ink: &Ink, what: Second) -> Answered {
     if let Second::Make(custom) = what {
         return image(ink, custom, None, false);
     }
-    need_windows(&Pc::read()?)?;
+    need_windows_fast()?;
     let found = image::Second::find().ok_or("There is no second Windows on this PC")?;
     match what {
         Second::Start => found.start()?,

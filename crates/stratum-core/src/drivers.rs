@@ -22,40 +22,105 @@ impl Driver {
 
     /// What the file belongs to, for the names people run into most.
     pub fn about(&self) -> &'static str {
-        match self.name.to_ascii_lowercase().as_str() {
-            "nvlddmkm.sys" => "NVIDIA graphics",
-            "amdkmdag.sys" => "AMD graphics",
-            "igdkmdn64.sys" | "igdkmd64.sys" | "igdkmdnd64.sys" => "Intel graphics",
-            "dxgkrnl.sys" | "dxgmms2.sys" => "Windows graphics",
-            "ndis.sys" => "The network card",
-            "tcpip.sys" => "Windows networking",
-            "storport.sys" | "stornvme.sys" => "SSD and disk",
-            "usbxhci.sys" | "usbport.sys" => "USB",
-            "wdf01000.sys" => "Shared driver framework",
-            "hdaudbus.sys" | "portcls.sys" => "Sound",
-            "acpi.sys" => "Power management",
-            "ntoskrnl.exe" => "Windows itself",
-            "cldflt.sys" | "fltmgr.sys" => "File system",
-            n if n.starts_with("rt6") || n.starts_with("rtl") => "Realtek network",
-            n if n.starts_with("e1") || n.starts_with("e2f") => "Intel network",
-            _ => "",
+        let eq = |s: &str| self.name.eq_ignore_ascii_case(s);
+        if eq("nvlddmkm.sys") {
+            "NVIDIA graphics"
+        } else if eq("amdkmdag.sys") {
+            "AMD graphics"
+        } else if eq("igdkmdn64.sys") || eq("igdkmd64.sys") || eq("igdkmdnd64.sys") {
+            "Intel graphics"
+        } else if eq("dxgkrnl.sys") || eq("dxgmms2.sys") {
+            "Windows graphics"
+        } else if eq("ndis.sys") {
+            "The network card"
+        } else if eq("tcpip.sys") {
+            "Windows networking"
+        } else if eq("storport.sys") || eq("stornvme.sys") {
+            "SSD and disk"
+        } else if eq("usbxhci.sys") || eq("usbport.sys") {
+            "USB"
+        } else if eq("wdf01000.sys") {
+            "Shared driver framework"
+        } else if eq("hdaudbus.sys") || eq("portcls.sys") {
+            "Sound"
+        } else if eq("acpi.sys") {
+            "Power management"
+        } else if eq("ntoskrnl.exe") {
+            "Windows itself"
+        } else if eq("cldflt.sys") || eq("fltmgr.sys") {
+            "File system"
+        } else if starts_ci(&self.name, "rt6") || starts_ci(&self.name, "rtl") {
+            "Realtek network"
+        } else if starts_ci(&self.name, "e1") || starts_ci(&self.name, "e2f") {
+            "Intel network"
+        } else {
+            ""
         }
     }
 }
 
-/// Adds what a later listen heard to an earlier one, the worst first.
+#[inline]
+fn starts_ci(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+}
+
+#[inline]
+fn hash_str(s: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for &b in s.as_bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h ^ (h >> 32)
+}
+
+/// Adds what a later listen heard to an earlier one, the worst first. O(N + M) with zero string
+/// clones via a single open-addressed index table into `all`.
 pub fn merge(all: &mut Vec<Driver>, more: Vec<Driver>) {
-    for d in more {
-        match all.iter_mut().find(|a| a.name == d.name) {
-            Some(a) => {
+    if all.len() + more.len() <= 16 {
+        for d in more {
+            match all.iter_mut().find(|a| a.name == d.name) {
+                Some(a) => {
+                    a.worst_us = a.worst_us.max(d.worst_us);
+                    a.total_ms += d.total_ms;
+                    a.runs += d.runs;
+                }
+                None => all.push(d),
+            }
+        }
+    } else {
+        let cap = ((all.len() + more.len()) * 2).next_power_of_two();
+        let mask = cap - 1;
+        let mut table = vec![u32::MAX; cap];
+        for (i, d) in all.iter().enumerate() {
+            let mut slot = (hash_str(&d.name) as usize) & mask;
+            while table[slot] != u32::MAX {
+                slot = (slot + 1) & mask;
+            }
+            table[slot] = i as u32;
+        }
+        for d in more {
+            let mut slot = (hash_str(&d.name) as usize) & mask;
+            let mut hit = None;
+            while table[slot] != u32::MAX {
+                let idx = table[slot] as usize;
+                if all[idx].name == d.name {
+                    hit = Some(idx);
+                    break;
+                }
+                slot = (slot + 1) & mask;
+            }
+            if let Some(i) = hit {
+                let a = &mut all[i];
                 a.worst_us = a.worst_us.max(d.worst_us);
                 a.total_ms += d.total_ms;
                 a.runs += d.runs;
+            } else {
+                table[slot] = all.len() as u32;
+                all.push(d);
             }
-            None => all.push(d),
         }
     }
-    all.sort_by(|a, b| b.worst_us.total_cmp(&a.worst_us));
+    all.sort_unstable_by(|a, b| b.worst_us.total_cmp(&a.worst_us));
 }
 
 /// Listens for `length` and returns every driver seen, the worst first.
@@ -90,6 +155,7 @@ fn owner(loaded: &[(u64, String)], address: u64) -> &str {
 mod etw {
     use std::collections::HashMap;
     use std::ffi::c_void;
+    use std::hash::{BuildHasher, Hasher};
     use std::ptr::{null, null_mut};
     use std::time::Duration;
 
@@ -119,10 +185,48 @@ mod etw {
     /// PerfInfo, the kernel's own provider for interrupt timing.
     const PERF_INFO: u32 = 0xce1d_bfb4;
 
-    #[derive(Default)]
+    /// Fast 1-multiply hasher for kernel routine pointers inside the hot 100k/sec ETW callback.
+    #[derive(Default, Clone, Copy)]
+    struct AddrHasher(u64);
+
+    impl Hasher for AddrHasher {
+        #[inline]
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        #[inline]
+        fn write(&mut self, bytes: &[u8]) {
+            for &b in bytes {
+                self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x517c_c1b7_2722_0a95);
+            }
+        }
+        #[inline]
+        fn write_u64(&mut self, i: u64) {
+            self.0 = i.wrapping_mul(0x517c_c1b7_2722_0a95);
+            self.0 ^= self.0 >> 32;
+        }
+    }
+
+    #[derive(Default, Clone, Copy)]
+    struct AddrBuildHasher;
+
+    impl BuildHasher for AddrBuildHasher {
+        type Hasher = AddrHasher;
+        #[inline]
+        fn build_hasher(&self) -> AddrHasher {
+            AddrHasher(0)
+        }
+    }
+
     struct Seen {
         /// Per routine: longest, total and count, in clock ticks.
-        routines: HashMap<u64, (u64, u64, u64)>,
+        routines: HashMap<u64, (u64, u64, u64), AddrBuildHasher>,
+    }
+
+    impl Default for Seen {
+        fn default() -> Self {
+            Self { routines: HashMap::with_capacity_and_hasher(512, AddrBuildHasher) }
+        }
     }
 
     /// The settings struct with room for the session name Windows writes after it.
@@ -225,7 +329,7 @@ mod etw {
             d.runs += runs;
         }
         let mut drivers: Vec<_> = drivers.into_values().collect();
-        drivers.sort_by(|a, b| b.worst_us.total_cmp(&a.worst_us));
+        drivers.sort_unstable_by(|a, b| b.worst_us.total_cmp(&a.worst_us));
         Ok(drivers)
     }
 

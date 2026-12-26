@@ -1,13 +1,14 @@
 //! What the page gets to see: everything already worked out and put into words.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 use stratum_core::catalog::{self, Myth, Verdict};
 use stratum_core::checks::{Check, checks};
+use stratum_core::host::ReadCache;
 use stratum_core::image::Second;
+use stratum_core::time::Timestamp;
 use stratum_core::{Engine, Goal, Host, Pc, REAL, Risk, State, Takes, bios, focus, gpu, image, plan};
 
 /// One setting: its exact name, and what it goes from and to.
@@ -34,7 +35,7 @@ pub struct Row {
     blocked: Option<String>,
     lines: Vec<Line>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    at: Option<DateTime<Utc>>,
+    at: Option<Timestamp>,
     /// Windows or another program changed it back.
     back: bool,
 }
@@ -81,16 +82,22 @@ pub struct Look {
 }
 
 pub fn look(pc: &Pc, host: &mut dyn Host, path: &Path) -> Result<Look, String> {
-    let engine = Engine::new(host, path.into());
+    let mut cached = ReadCache::new(host);
+    let engine = Engine::new(&mut cached, path.into());
     let led = engine.ledger().map_err(|e| format!("Couldn't read the undo record: {e}"))?;
     let drift: BTreeSet<String> = engine.drift(&led).into_iter().map(|d| d.rule).collect();
-    let rows = plan(pc, host, &led)
+    // Single O(N) pass indexing active entries by rule instead of scanning the full ledger per rule.
+    let mut by_rule: HashMap<&str, Vec<&stratum_core::ledger::Entry>> = HashMap::new();
+    for (_, e) in led.active() {
+        by_rule.entry(e.rule.as_str()).or_default().push(e);
+    }
+    let rows = plan(pc, &cached, &led)
         .items
         .into_iter()
         .map(|item| {
             let r = item.rule;
-            let mine: Vec<_> = led.active().map(|(_, e)| e).filter(|e| e.rule == r.id).collect();
-            let back = drift.contains(&r.id);
+            let mine = by_rule.get(r.id).map(Vec::as_slice).unwrap_or(&[]);
+            let back = drift.contains(r.id);
             let (state, blocked) = match (&item.state, item.instead) {
                 _ if item.on => ("on", None),
                 (State::Set, _) => ("already", None),
@@ -108,16 +115,16 @@ pub fn look(pc: &Pc, host: &mut dyn Host, path: &Path) -> Result<Look, String> {
                     .collect()
             };
             Row {
-                id: &r.id,
+                id: r.id,
                 goal: r.goal,
-                title: &r.title,
-                why: &r.why,
-                cost: r.cost.as_deref(),
+                title: r.title,
+                why: r.why,
+                cost: r.cost,
                 recommended: r.recommended,
                 risk: r.risk,
                 takes: r.takes,
                 notes: [r.takes.label(), r.basis.label()],
-                source: r.source.as_deref(),
+                source: r.source,
                 state,
                 blocked,
                 lines,
@@ -150,5 +157,5 @@ fn wrong(m: &'static Myth) -> Wrong {
         Verdict::NoEffect => "Does nothing",
         Verdict::Depends => "Depends on the PC",
     };
-    Wrong { claim: &m.claim, verdict, truth: &m.truth, source: m.source.as_deref() }
+    Wrong { claim: m.claim, verdict, truth: m.truth, source: m.source }
 }

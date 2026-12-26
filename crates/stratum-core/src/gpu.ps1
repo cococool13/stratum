@@ -54,14 +54,24 @@ function Unpack($m) {
   Say 'Unpacking only the driver'
   Remove-Item $files -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $files | Out-Null
-  # The package is a small program with a 7-Zip archive behind it. Windows can open the archive
-  # once the program in front is out of the way.
+  # Scan in 64 KB windows for the 7-Zip header (typically in the first 512 KB) instead of decoding 16 MB into UTF-16.
   $archive = Join-Path $Work 'driver.7z'
   $from = [IO.File]::OpenRead($Package)
   try {
-    $head = [byte[]]::new(16MB)
-    $read = $from.Read($head, 0, $head.Length)
-    $at = [Text.Encoding]::GetEncoding(28591).GetString($head, 0, $read).IndexOf("7z$([char]0xBC)$([char]0xAF)'$([char]0x1C)$([char]0)", [StringComparison]::Ordinal)
+    $enc = [Text.Encoding]::GetEncoding(28591)
+    $magic = "7z$([char]0xBC)$([char]0xAF)'$([char]0x1C)$([char]0)"
+    $buf = [byte[]]::new(65536)
+    $at = -1L
+    $offset = 0L
+    while ($offset -lt 16MB) {
+      $read = $from.Read($buf, 0, $buf.Length)
+      if ($read -le 0) { break }
+      $pos = $enc.GetString($buf, 0, $read).IndexOf($magic, [StringComparison]::Ordinal)
+      if ($pos -ge 0) { $at = $offset + $pos; break }
+      if ($read -lt $buf.Length) { break }
+      $offset += $read - 8
+      [void]$from.Seek($offset, 'Begin')
+    }
     if ($at -lt 0) { throw "Stratum doesn't know this kind of package." }
     [void]$from.Seek($at, 'Begin')
     $to = [IO.File]::Create($archive)
@@ -75,13 +85,13 @@ function Unpack($m) {
   Remove-Item $archive -Force
 }
 
-# The one driver file made for exactly this device. Its ids go from exact to general.
+# Read each .inf once instead of re-reading every .inf per hardware ID.
 function Pick($id) {
-  $infs = Get-ChildItem $files -Recurse -Filter *.inf
+  $infs = @(Get-ChildItem $files -Recurse -Filter *.inf | ForEach-Object { @{ path = $_.FullName; text = [IO.File]::ReadAllText($_.FullName) } })
   foreach ($hardware in Prop $id 'DEVPKEY_Device_HardwareIds') {
     $exact = [regex]::Escape($hardware) + '(?![&\w])'
-    $hit = $infs | Where-Object { Select-String -LiteralPath $_.FullName -Pattern $exact -Quiet } | Select-Object -First 1
-    if ($hit) { return $hit.FullName }
+    $hit = $infs | Where-Object { $_.text -imatch $exact } | Select-Object -First 1
+    if ($hit) { return $hit.path }
   }
 }
 

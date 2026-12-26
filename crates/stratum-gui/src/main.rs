@@ -18,13 +18,19 @@ use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 /// Windows has no custom schemes in its web view, so it uses this name as a host instead.
 const HOME: &str = if cfg!(windows) { "http://app.localhost/" } else { "app://localhost/" };
 
-const RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+const RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'";
 
 fn file(request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let (kind, body): (_, &'static [u8]) = match request.uri().path() {
         "/" => ("text/html", include_bytes!(concat!(env!("OUT_DIR"), "/app.html"))),
         "/app.js" => ("text/javascript", include_bytes!(concat!(env!("OUT_DIR"), "/app.js"))),
         "/app.css" => ("text/css", include_bytes!(concat!(env!("OUT_DIR"), "/app.css"))),
+        "/gabarito-latin-wght-normal.woff2" => {
+            ("font/woff2", include_bytes!(concat!(env!("OUT_DIR"), "/gabarito-latin-wght-normal.woff2")))
+        }
+        "/jetbrains-mono-latin-wght-normal.woff2" => {
+            ("font/woff2", include_bytes!(concat!(env!("OUT_DIR"), "/jetbrains-mono-latin-wght-normal.woff2")))
+        }
         _ => ("text/plain", b""),
     };
     let mut out = Response::new(Cow::Borrowed(body));

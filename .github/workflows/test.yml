@@ -37,17 +37,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
       - name: Build the interface that goes inside the app
         working-directory: site
         run: npm ci && npm run build:app
+      - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
       - run: cargo build --release
+      - name: Performance regression check
+        env:
+          STRATUM_BENCH_CHECK: "1"
+        run: cargo bench -p stratum-core --bench perf
       - name: Apply and undo every rule on this machine
         run: |
           # One rule needs Stratum's own copy, which it can't make from here: a test has no stratum.exe next to it.
           Copy-Item target/release/stratum.exe (New-Item -ItemType Directory -Force "$env:ProgramFiles/Stratum")
-          cargo test -p stratum-core -- --ignored --nocapture
+          cargo test --workspace -- --ignored --nocapture
       - name: The real commands, on real Windows
         if: ${{ !cancelled() }}
         run: |
@@ -71,15 +78,28 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           $app = Start-Process ./target/release/stratum-gui.exe -PassThru
-          Start-Sleep 25
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
-          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-          $picture.Save("$PWD/app.png")
-          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
-          [void]$app.CloseMainWindow()
-          if (-not $app.WaitForExit(30000)) { throw 'The app did not close' }
+          try {
+            $deadline = (Get-Date).AddSeconds(25)
+            while (-not $app.HasExited -and (Get-Date) -lt $deadline) {
+              $app.Refresh()
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if ($app.HasExited) { throw "The app closed early with code $($app.ExitCode)" }
+            if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The app never showed a window' }
+            # Allow WebView2 and initial look()/stutter render to settle cleanly before capture.
+            Start-Sleep -Seconds 6
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+            $picture.Save("$PWD/app.png")
+            if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+            if (-not $app.CloseMainWindow()) { throw 'Could not ask the app window to close' }
+            if (-not $app.WaitForExit(30000)) { throw 'The app did not close' }
+          } finally {
+            if (-not $app.HasExited) { $app.Kill() }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -101,6 +121,7 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p stratum-cli
       - name: Get Microsoft's evaluation ISO
         run: curl.exe -fsSL -o C:\win.iso "https://go.microsoft.com/fwlink/?linkid=2289031&clcid=0x409&culture=en-us&country=us"
@@ -133,6 +154,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm run build
       - run: npm run contrast

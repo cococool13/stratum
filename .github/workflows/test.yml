@@ -76,31 +76,30 @@ jobs:
           & $s undo
       - name: Open the app and take its picture
         if: ${{ !cancelled() }}
-        env:
-          STRATUM_TRACE: stratum-trace.log
         run: |
           $app = Start-Process ./target/release/stratum-gui.exe -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(25)
+            $deadline = (Get-Date).AddSeconds(30)
             while (-not $app.HasExited -and (Get-Date) -lt $deadline) {
               $app.Refresh()
-              if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              # Wait for the real visible Stratum window, not tao's hidden message-target HWND.
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -eq 'Stratum') { break }
               Start-Sleep -Milliseconds 200
             }
             if ($app.HasExited) { throw "The app closed early with code $($app.ExitCode)" }
-            if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The app never showed a window' }
+            if ($app.MainWindowTitle -ne 'Stratum') { throw 'The app never showed a window' }
             # Allow WebView2 and initial look()/stutter render to settle cleanly before capture.
-            Start-Sleep -Seconds 6
+            Start-Sleep -Seconds 8
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
             $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
             [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
             $picture.Save("$PWD/app.png")
+            $app.Refresh()
             if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
             if (-not $app.CloseMainWindow()) { throw 'Could not ask the app window to close' }
             if (-not $app.WaitForExit(30000)) { throw 'The app did not close' }
           } finally {
-            if (Test-Path stratum-trace.log) { Get-Content stratum-trace.log }
             if (-not $app.HasExited) { $app.Kill() }
           }
       - uses: actions/upload-artifact@v4
